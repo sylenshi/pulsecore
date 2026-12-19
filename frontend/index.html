@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="zh-CN" theme-mode="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>服务器监控 · shienhao.cn</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="./lib/tdesign.min.css">
+<style>
+  :root {
+    --bg: #070b14;
+    --panel: rgba(23, 33, 54, .55);
+    --panel-border: rgba(126, 148, 184, .16);
+    --text: #e2e8f0;
+    --muted: #8b9bb4;
+    --dim: #64748b;
+    --cyan: #22d3ee;
+    --blue: #60a5fa;
+    --purple: #a78bfa;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --red: #f87171;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: radial-gradient(1200px 700px at 70% -10%, rgba(34, 78, 128, .28), transparent 60%),
+                radial-gradient(900px 600px at -10% 110%, rgba(90, 50, 130, .18), transparent 60%),
+                var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 12px;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* ---------- 顶栏 ---------- */
+  .topbar {
+    height: 42px; display: flex; align-items: center; gap: 14px;
+    padding: 0 14px; border-bottom: 1px solid var(--panel-border);
+    background: rgba(10, 16, 30, .7); backdrop-filter: blur(8px);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; letter-spacing: 1px; white-space: nowrap; }
+  .brand .logo { color: var(--cyan); text-shadow: 0 0 14px rgba(34, 211, 238, .7); font-size: 16px; }
+  .brand .domain { font-size: 10px; font-weight: 400; color: var(--dim); letter-spacing: .5px; }
+  .sysinfo { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spacer { flex: 1; }
+  .clockbox { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .clockbox .now { color: var(--text); font-weight: 600; }
+  .live { width: 7px; height: 7px; border-radius: 50%; background: var(--green);
+    box-shadow: 0 0 8px var(--green); animation: blink 2s infinite; flex: none; }
+  @keyframes blink { 50% { opacity: .25; } }
+  .errbadge { color: var(--red); font-size: 11px; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .errbadge::before { content: "●"; animation: blink 1s infinite; }
+  .winbox { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+  .hist-hint { font-size: 10px; color: var(--dim); letter-spacing: .3px; }
+  .hist-hint.warm { color: var(--cyan); }
+  .chart-loading { position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 8px; color: var(--muted);
+    font-size: 11px; background: rgba(7, 11, 20, .55); z-index: 2; border-radius: 8px; }
+  .spinner { width: 18px; height: 18px; border: 2px solid rgba(34, 211, 238, .2);
+    border-top-color: var(--cyan); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- 主网格 ---------- */
+  .dashboard {
+    height: calc(100vh - 42px);
+    display: grid;
+    grid-template-columns: 232px 1fr 344px;
+    grid-template-rows: 1fr 192px;
+    gap: 10px; padding: 10px;
+    min-height: 0;
+  }
+  .panel {
+    background: var(--panel); border: 1px solid var(--panel-border);
+    border-radius: 10px; padding: 10px 12px;
+    display: flex; flex-direction: column; min-height: 0; min-width: 0;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, .25);
+  }
+  .panel-title {
+    font-size: 10.5px; font-weight: 600; color: var(--muted);
+    letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 6px;
+    display: flex; align-items: center; gap: 6px; flex: none;
+  }
+  .panel-title::before { content: ""; width: 3px; height: 10px; border-radius: 2px; background: var(--cyan); }
+  .panel-body { flex: 1; min-height: 0; position: relative; }
+
+  /* ---------- 左列：迷你指标 ---------- */
+  .zone-metrics { display: grid; grid-template-rows: repeat(6, 1fr); gap: 10px; min-height: 0; }
+  .mini { display: flex; flex-direction: column; justify-content: center; gap: 5px; }
+  .mini-head { display: flex; align-items: baseline; justify-content: space-between; }
+  .mini-head .k { font-size: 10.5px; font-weight: 600; color: var(--muted); letter-spacing: 1.5px; }
+  .mini-head .v { font-size: 21px; font-weight: 700; line-height: 1; }
+  .mini-head .v small { font-size: 10px; font-weight: 400; color: var(--dim); margin-left: 2px; }
+  .glow-cyan  { color: var(--cyan);  text-shadow: 0 0 16px rgba(34, 211, 238, .45); }
+  .glow-blue  { color: var(--blue);  text-shadow: 0 0 16px rgba(96, 165, 250, .45); }
+  .glow-amber { color: var(--amber); text-shadow: 0 0 16px rgba(251, 191, 36, .4); }
+  .glow-red   { color: var(--red);   text-shadow: 0 0 16px rgba(248, 113, 113, .4); }
+  .glow-green { color: var(--green); text-shadow: 0 0 16px rgba(52, 211, 153, .45); }
+  .glow-purple{ color: var(--purple);text-shadow: 0 0 16px rgba(167, 139, 250, .45); }
+  .bar { height: 4px; border-radius: 2px; background: rgba(139, 155, 180, .14); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 2px; transition: width .6s ease; }
+  .mini-sub { font-size: 10px; color: var(--dim); line-height: 1.5; white-space: nowrap; }
+  .mini-sub b { color: var(--muted); font-weight: 600; }
+  .duo { display: flex; gap: 10px; }
+  .duo .d1 { flex: 1; min-width: 0; }
+  .duo .num-lg { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .duo .lab { font-size: 9.5px; color: var(--dim); margin-top: 1px; }
+  .cores { display: flex; gap: 5px; height: 24px; margin-top: 2px; }
+  .cores i { flex: 1; background: rgba(139, 155, 180, .12); border-radius: 2px; position: relative; overflow: hidden; }
+  .cores b { position: absolute; bottom: 0; left: 0; right: 0;
+    background: linear-gradient(to top, rgba(34, 211, 238, .85), rgba(34, 211, 238, .3)); border-radius: 2px; }
+
+  /* ---------- 中区：图表 ---------- */
+  .zone-charts { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 10px; min-height: 0; }
+  .chart { position: absolute; inset: 0; }
+
+  /* ---------- 右列 ---------- */
+  .zone-right { display: grid; grid-template-rows: auto 1fr; gap: 10px; min-height: 0; }
+  .svc-list { display: flex; flex-direction: column; gap: 5px; }
+  .svc-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px;
+    background: rgba(139, 155, 180, .06); border: 1px solid rgba(126, 148, 184, .1); border-radius: 7px; }
+  .svc-row .name { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .svc-row .desc { font-size: 9.5px; color: var(--dim); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---------- 底部 ---------- */
+  .zone-bottom { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 300px; gap: 10px; min-height: 0; }
+  .port-list { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(126, 148, 184, .25) transparent; }
+  .port-list::-webkit-scrollbar { width: 5px; }
+  .port-list::-webkit-scrollbar-track { background: transparent; }
+  .port-list::-webkit-scrollbar-thumb { background: rgba(126, 148, 184, .22); border-radius: 3px; }
+  .port-list::-webkit-scrollbar-thumb:hover { background: rgba(126, 148, 184, .4); }
+
+  /* ---------- 全页滚动条统一（对齐端口监听暗色细样式） ---------- */
+  * { scrollbar-width: thin; scrollbar-color: rgba(126, 148, 184, .25) transparent; }
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(126, 148, 184, .22); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(126, 148, 184, .4); }
+  /* TDesign narrow-scrollbar 白色滚动条覆盖（表格容器） */
+  .dashboard .panel-body, .dashboard .t-table__content {
+    scrollbar-width: thin; scrollbar-color: rgba(126, 148, 184, .25) transparent;
+  }
+  .dashboard .panel-body::-webkit-scrollbar-thumb,
+  .dashboard .t-table__content::-webkit-scrollbar-thumb { background: rgba(126, 148, 184, .22); }
+  .dashboard .panel-body::-webkit-scrollbar-thumb:hover,
+  .dashboard .t-table__content::-webkit-scrollbar-thumb:hover { background: rgba(126, 148, 184, .4); }
+  .port-row { display: flex; align-items: center; gap: 8px; padding: 3px 8px;
+    background: rgba(139, 155, 180, .06); border: 1px solid rgba(126, 148, 184, .1); border-radius: 6px; }
+  .port-row .pnum { font-size: 12px; font-weight: 700; color: var(--cyan); min-width: 52px; }
+  .port-row .pproc { font-size: 10px; color: var(--muted); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .port-row .pcnt { font-size: 9.5px; color: var(--dim); white-space: nowrap; }
+
+  /* TDesign 表格紧凑化 + 暗色微调 */
+  .dashboard .t-table { background: transparent; font-size: 11.5px; height: 100%; }
+  /* 根节点定高后 maxHeight:100% 才可解析；面板体滚动兜底，杜绝跨面板溢出 */
+  .zone-right .panel-body, .zone-bottom .panel-body { overflow: auto; }
+  .dashboard .t-table td, .dashboard .t-table th { padding: 4px 10px; font-size: 11.5px; }
+  .dashboard .t-table th { background: rgba(139, 155, 180, .08); color: var(--muted); font-weight: 600; }
+  .dashboard .t-table tr { background: transparent; }
+  .dashboard .t-table td { color: var(--text); border-bottom: 1px solid rgba(126, 148, 184, .08); }
+  .dashboard .t-table tbody tr:hover td { background: rgba(139, 155, 180, .07); }
+  .t-table__content { overflow: auto; }
+
+  /* ---------- 小屏降级（可滚动） ---------- */
+  @media (max-width: 1120px) {
+    html, body { overflow: auto; }
+    .dashboard { height: auto; display: flex; flex-direction: column; }
+    .zone-metrics { display: grid; grid-template-rows: none; grid-template-columns: repeat(2, 1fr); }
+    .zone-charts { min-height: 480px; }
+    .panel.chart-panel { height: 230px; }
+    .zone-right, .zone-bottom { display: flex; flex-direction: column; }
+    .sysinfo { display: none; }
+  }
+  /* ---------- AI 状态分析悬浮球 ---------- */
+  .ai-ball {
+    position: fixed; z-index: 100; touch-action: none;
+    width: 46px; height: 46px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, rgba(34, 211, 238, .16), rgba(96, 165, 250, .10)), var(--panel);
+    border: 1px solid rgba(34, 211, 238, .35);
+    color: var(--cyan); font-size: 13px; font-weight: 700; letter-spacing: 1px;
+    cursor: pointer; user-select: none; backdrop-filter: blur(8px);
+    box-shadow: 0 4px 24px rgba(0, 0, 0, .4), 0 0 18px rgba(34, 211, 238, .18);
+    transition: transform .18s ease, box-shadow .18s ease;
+  }
+  .ai-ball:hover { transform: scale(1.08); box-shadow: 0 4px 24px rgba(0, 0, 0, .4), 0 0 26px rgba(34, 211, 238, .3); }
+  .ai-ball.cooling { opacity: .55; }
+  .ai-ball.dragging { transition: none; }
+  /* 诱导点击态：暖色对比 + 呼吸 + 涟漪，用过后恢复常态 */
+  .ai-ball.attract {
+    background: linear-gradient(135deg, #fbbf24, #f97316);
+    border-color: rgba(251, 191, 36, .65);
+    color: #221503; text-shadow: none;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, .4), 0 0 24px rgba(251, 191, 36, .5);
+    animation: ai-breathe 2.2s ease-in-out infinite;
+  }
+  .ai-ball.attract:hover { animation-play-state: paused; transform: scale(1.1); }
+  .ai-ball.attract::after {
+    content: ""; position: absolute; inset: -3px; border-radius: 50%;
+    border: 2px solid rgba(251, 191, 36, .65);
+    animation: ai-ripple 2.2s ease-out infinite;
+    pointer-events: none;
+  }
+  @keyframes ai-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+  @keyframes ai-ripple { 0% { transform: scale(1); opacity: .9; } 70%, 100% { transform: scale(1.75); opacity: 0; } }
+  .ai-bubble {
+    position: fixed; z-index: 100;
+    width: 340px; max-height: calc(100vh - 130px);
+    display: flex; flex-direction: column;
+    background: rgba(13, 20, 36, .92); backdrop-filter: blur(10px);
+    border: 1px solid rgba(34, 211, 238, .22); border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, .5), 0 0 24px rgba(34, 211, 238, .08);
+    animation: ai-pop .18s ease;
+  }
+  @keyframes ai-pop { from { opacity: 0; transform: translateY(6px) scale(.96); } }
+  .ai-bubble::after {
+    content: ""; position: absolute; right: 15px; bottom: -7px;
+    width: 12px; height: 12px; transform: rotate(45deg);
+    background: rgba(13, 20, 36, .92);
+    border-right: 1px solid rgba(34, 211, 238, .22);
+    border-bottom: 1px solid rgba(34, 211, 238, .22);
+  }
+  .ai-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; flex: none; }
+  .ai-head .t { flex: 1; font-size: 10.5px; font-weight: 600; color: var(--muted); letter-spacing: 1.5px; text-transform: uppercase; }
+  .ai-head .t::before { content: "✦ "; color: var(--cyan); }
+  .ai-icon-btn {
+    width: 22px; height: 22px; border-radius: 6px; flex: none;
+    border: 1px solid var(--panel-border); background: rgba(139, 155, 180, .08);
+    color: var(--muted); font-size: 13px; line-height: 1; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .ai-icon-btn:hover:not(:disabled) { color: var(--cyan); border-color: rgba(34, 211, 238, .4); }
+  .ai-icon-btn:disabled { opacity: .35; cursor: default; }
+  .ai-body {
+    padding: 4px 14px 10px; font-size: 12px; line-height: 1.8; color: var(--text);
+    overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+    scrollbar-width: thin; scrollbar-color: rgba(126, 148, 184, .25) transparent;
+  }
+  .ai-body::-webkit-scrollbar { width: 5px; }
+  .ai-body::-webkit-scrollbar-thumb { background: rgba(126, 148, 184, .22); border-radius: 3px; }
+  .ai-body.loading { color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .ai-body.error { color: var(--red); }
+  .ai-dots { display: inline-flex; gap: 4px; }
+  .ai-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--cyan); animation: ai-blink 1.2s infinite; }
+  .ai-dots i:nth-child(2) { animation-delay: .2s; }
+  .ai-dots i:nth-child(3) { animation-delay: .4s; }
+  @keyframes ai-blink { 0%, 60%, 100% { opacity: .2; } 30% { opacity: 1; } }
+  .ai-foot { flex: none; padding: 0 14px 10px; font-size: 10px; color: var(--dim); }
+  /* 彩色数字光晕收进卡片边框，避免缩放时光晕/字形溢出 */
+  .panel.mini { overflow: hidden; }
+
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="topbar">
+    <div class="brand"><span class="logo">◈</span>服务器监控<span class="domain">SHIENHAO.CN</span></div>
+    <div class="sysinfo" v-if="d">
+      {{ d.sysinfo.hostname }} · {{ d.sysinfo.os }} · 内核 {{ d.sysinfo.kernel }} · {{ d.sysinfo.cpu_model }}
+    </div>
+    <div class="spacer"></div>
+    <div v-if="err" class="errbadge">数据获取异常</div>
+    <div class="clockbox">
+      <span class="live"></span>
+      <span class="now num">{{ clock }}</span>
+      <span>已运行 {{ d ? fmtUptime(d.uptime_seconds) : '--' }}</span>
+    </div>
+    <div class="winbox">
+      <t-radio-group v-model="win" variant="default-filled" size="small" :disabled="histLoading">
+        <t-radio-button value="1h">1时</t-radio-button>
+        <t-radio-button value="6h">6时</t-radio-button>
+        <t-radio-button value="24h">24时</t-radio-button>
+        <t-radio-button value="48h">48时</t-radio-button>
+      </t-radio-group>
+      <span class="hist-hint" :class="{ warm: histLoading }">{{ histHint }}</span>
+    </div>
+  </div>
+
+  <div class="dashboard">
+    <!-- 左列：实时指标 -->
+    <div class="zone-metrics">
+      <div class="panel mini">
+        <div class="mini-head"><span class="k">CPU</span><span class="v glow-cyan num">{{ d ? d.cpu.percent : '--' }}<small>%</small></span></div>
+        <div class="bar"><i v-if="d" :style="barStyle(d.cpu.percent, 'cyan')"></i></div>
+        <div class="cores">
+          <i v-for="(p, i) in d ? d.cpu.per_core : []" :key="i"><b :style="{height: p + '%'}"></b></i>
+        </div>
+        <div class="mini-sub">负载 1/5/15 分 <b v-if="d">{{ d.load['1m'] }} / {{ d.load['5m'] }} / {{ d.load['15m'] }}</b></div>
+      </div>
+
+      <div class="panel mini">
+        <div class="mini-head"><span class="k">内存</span><span class="v glow-blue num">{{ d ? d.memory.percent : '--' }}<small>%</small></span></div>
+        <div class="bar"><i v-if="d" :style="barStyle(d.memory.percent, 'blue')"></i></div>
+        <div class="mini-sub">已用 <b v-if="d">{{ fmtBytes(d.memory.used) }} / {{ fmtBytes(d.memory.total) }}</b> · 可用 <b v-if="d">{{ fmtBytes(d.memory.available) }}</b></div>
+      </div>
+
+      <div class="panel mini">
+        <div class="mini-head"><span class="k">SWAP</span><span class="v glow-amber num">{{ d ? d.swap.percent : '--' }}<small>%</small></span></div>
+        <div class="bar"><i v-if="d" :style="barStyle(d.swap.percent, 'amber')"></i></div>
+        <div class="mini-sub">已用 <b v-if="d">{{ fmtBytes(d.swap.used) }} / {{ fmtBytes(d.swap.total) }}</b></div>
+      </div>
+
+      <div class="panel mini">
+        <div class="mini-head"><span class="k">磁盘 /</span><span class="v glow-red num">{{ d ? d.disk.percent : '--' }}<small>%</small></span></div>
+        <div class="bar"><i v-if="d" :style="barStyle(d.disk.percent, 'red')"></i></div>
+        <div class="mini-sub">已用 <b v-if="d">{{ fmtBytes(d.disk.used) }} / {{ fmtBytes(d.disk.total) }}</b> · 剩 <b v-if="d">{{ fmtBytes(d.disk.free) }}</b></div>
+      </div>
+
+      <div class="panel mini">
+        <div class="mini-head"><span class="k">网络</span>
+          <span class="v glow-green num" style="font-size:15px">↓ {{ d ? fmtRate(d.network.recv_rate) : '--' }}</span>
+        </div>
+        <div class="duo" style="margin-top:2px">
+          <div class="d1"><div class="num-lg glow-cyan num">↑ {{ d ? fmtRate(d.network.sent_rate) : '--' }}</div><div class="lab">发送速率</div></div>
+          <div class="d1"><div class="lab" style="margin-top:5px">累计收 <b v-if="d">{{ fmtBytes(d.network.bytes_recv) }}</b> · 发 <b v-if="d">{{ fmtBytes(d.network.bytes_sent) }}</b></div></div>
+        </div>
+      </div>
+
+      <div class="panel mini">
+        <div class="mini-head"><span class="k">磁盘 IO</span>
+          <span class="v glow-purple num" style="font-size:15px">R {{ d ? fmtRate(d.disk_io.read_rate) : '--' }}</span>
+        </div>
+        <div class="duo" style="margin-top:2px">
+          <div class="d1"><div class="num-lg glow-amber num">W {{ d ? fmtRate(d.disk_io.write_rate) : '--' }}</div><div class="lab">写入速率</div></div>
+          <div class="d1"><div class="lab" style="margin-top:5px">累计读 <b v-if="d">{{ fmtBytes(d.disk_io.read_bytes) }}</b> · 写 <b v-if="d">{{ fmtBytes(d.disk_io.write_bytes) }}</b></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 中区：历史趋势 -->
+    <div class="zone-charts">
+      <div class="panel chart-panel" style="position:relative">
+        <div class="panel-title">CPU 使用率 / 负载</div>
+        <div class="panel-body"><div id="chart-cpu" class="chart"></div></div>
+        <div v-if="histLoading" class="chart-loading"><div class="spinner"></div>加载历史数据…</div>
+      </div>
+      <div class="panel chart-panel" style="position:relative">
+        <div class="panel-title">内存 / Swap</div>
+        <div class="panel-body"><div id="chart-mem" class="chart"></div></div>
+        <div v-if="histLoading" class="chart-loading"><div class="spinner"></div>加载历史数据…</div>
+      </div>
+      <div class="panel chart-panel" style="position:relative">
+        <div class="panel-title">磁盘使用率</div>
+        <div class="panel-body"><div id="chart-disk" class="chart"></div></div>
+        <div v-if="histLoading" class="chart-loading"><div class="spinner"></div>加载历史数据…</div>
+      </div>
+      <div class="panel chart-panel" style="position:relative">
+        <div class="panel-title">网络速率</div>
+        <div class="panel-body"><div id="chart-net" class="chart"></div></div>
+        <div v-if="histLoading" class="chart-loading"><div class="spinner"></div>加载历史数据…</div>
+      </div>
+    </div>
+
+    <!-- 右列：系统服务 + 进程 -->
+    <div class="zone-right">
+      <div class="panel">
+        <div class="panel-title">系统服务 systemd</div>
+        <div class="svc-list">
+          <div class="svc-row" v-for="r in systemdRows" :key="r.name">
+            <t-tag :theme="tagTheme(r.st)" size="small">{{ stateText(r.st) }}</t-tag>
+            <span class="name">{{ r.name }}.service</span>
+            <span class="desc">{{ r.desc }}</span>
+          </div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">内存占用 TOP 6 进程</div>
+        <div class="panel-body">
+          <t-table :data="procRows" :columns="procCols" size="small" :pagination="false"
+                   row-key="pid" :loading="!d" maxHeight="100%">
+            <template #name-cell="{ row }"><b>{{ row.name }}</b></template>
+          </t-table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部：Docker 容器 + 端口监听 -->
+    <div class="zone-bottom">
+      <div class="panel">
+        <div class="panel-title">Docker 容器</div>
+        <div class="panel-body">
+          <t-table :data="dockerRows" :columns="dockerCols" size="small" :pagination="false"
+                   row-key="name" :loading="!d" maxHeight="100%">
+            <template #name-cell="{ row }"><b>{{ row.name }}</b></template>
+            <template #state-cell="{ row }">
+              <t-tag :theme="tagTheme(row.state)" size="small">{{ stateText(row.state) }}</t-tag>
+            </template>
+          </t-table>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">端口监听</div>
+        <div class="port-list" v-if="d">
+          <div class="port-row" v-for="p in listenPorts" :key="p.port + '-' + p.proc">
+            <span class="pnum num">:{{ p.port }}</span>
+            <span class="pproc">{{ p.proc }}</span>
+            <span class="pcnt">{{ p.count }} 个监听</span>
+          </div>
+          <div v-if="!listenPorts.length" style="color:var(--dim);font-size:11px;padding:8px">暂无监听端口</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI 状态分析悬浮球 + 气泡 -->
+  <div class="ai-ball" :class="{ cooling: aiCooldown > 0, attract: aiAttract, dragging: aiDragging }"
+       :style="aiBallStyle" title="AI 状态分析（可拖拽）" @pointerdown="aiDragStart">
+    <span v-if="aiCooldown > 0" class="num">{{ aiCooldown }}</span>
+    <template v-else>AI</template>
+  </div>
+  <div class="ai-bubble" v-if="aiOpen" :style="aiBubbleStyle">
+    <div class="ai-head">
+      <span class="t">AI 状态分析</span>
+      <button class="ai-icon-btn" :disabled="aiLoading || aiCooldown > 0" title="重新分析" @click="loadAi(true)">⟳</button>
+      <button class="ai-icon-btn" title="关闭" @click="aiOpen = false">×</button>
+    </div>
+    <div class="ai-body" :class="{ loading: aiLoading, error: !aiLoading && !!aiError }">
+      <template v-if="aiLoading">
+        <span class="ai-dots"><i></i><i></i><i></i></span>正在读取服务器状态并分析…
+      </template>
+      <template v-else>{{ aiText || aiError || '点击 ⟳ 开始分析' }}</template>
+    </div>
+    <div class="ai-foot" v-if="aiTime">分析于 {{ aiTime }} · 基于最近 30s 采集快照</div>
+  </div>
+</div>
+
+<script src="./lib/vue.global.prod.js"></script>
+<script src="./lib/tdesign.min.js"></script>
+<script src="./lib/echarts.min.js"></script>
+<script>
+const { createApp, ref, computed, onMounted, onUnmounted, watch } = Vue;
+
+const SVC_DESC = {
+  agenticapi: 'AgenticAPI 中转站后端 · 127.0.0.1:2027',
+  octop: 'Octop AI 助手 · 127.0.0.1:8088',
+  nginx: 'Web 入口 · 80/443',
+  'monitor-api': '本监控后端 · 127.0.0.1:2028',
+};
+
+createApp({
+  setup() {
+    const d = ref(null);
+    const err = ref(false);
+    const win = ref('1h');
+    const clock = ref('--');
+    const histLoading = ref(false);
+    const histCoverage = ref(0);   // 后端已积累的数据时长（小时）
+    let timer = null, histTimer = null, clockTimer = null;
+    const charts = {};
+
+    // ---------------- AI 状态分析 ----------------
+    const aiOpen = ref(false);
+    const aiText = ref('');
+    const aiError = ref('');
+    const aiTime = ref('');
+    const aiLoading = ref(false);
+    const aiCooldown = ref(0);
+    let aiCoolTimer = null, aiAbort = null;
+    const aiAttract = computed(() =>
+      !aiText.value && !aiError.value && !aiLoading.value && aiCooldown.value <= 0);
+
+    // 可拖拽悬浮球：位置持久化到 localStorage；位移 >4px 判定为拖动，否则视为点击
+    const aiPos = ref((() => {
+      try {
+        const p = JSON.parse(localStorage.getItem('monitor.aiBallPos') || 'null');
+        if (p && typeof p.right === 'number' && typeof p.bottom === 'number') return p;
+      } catch (e) { /* ignore */ }
+      return { right: 24, bottom: 232 };
+    })());
+    const aiDragging = ref(false);
+    let aiDrag = null;
+    const aiBallStyle = computed(() => {
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const r = Math.min(Math.max(aiPos.value.right, 8), Math.max(8, vw - 54));
+      const b = Math.min(Math.max(aiPos.value.bottom, 8), Math.max(8, vh - 54));
+      return { right: r + 'px', bottom: b + 'px' };
+    });
+    const aiBubbleStyle = computed(() => {
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const ballTop = vh - aiPos.value.bottom - 46;
+      let top = ballTop < vh / 2 ? ballTop + 54 : ballTop - 438;
+      top = Math.max(10, Math.min(top, Math.max(10, vh - 440)));
+      const right = Math.min(Math.max(aiPos.value.right, 10), Math.max(10, vw - 350));
+      return { top: top + 'px', right: right + 'px' };
+    });
+    function aiDragStart(e) {
+      if (e.button !== undefined && e.button !== 0) return;
+      aiDrag = { sx: e.clientX, sy: e.clientY, r0: aiPos.value.right, b0: aiPos.value.bottom, moved: false };
+      aiDragging.value = true;
+      window.addEventListener('pointermove', aiDragMove);
+      window.addEventListener('pointerup', aiDragEnd);
+      window.addEventListener('pointercancel', aiDragEnd);
+    }
+    function aiDragMove(e) {
+      if (!aiDrag) return;
+      const dx = e.clientX - aiDrag.sx, dy = e.clientY - aiDrag.sy;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) aiDrag.moved = true;
+      const vw = window.innerWidth, vh = window.innerHeight;
+      aiPos.value = {
+        right: Math.min(Math.max(aiDrag.r0 - dx, 8), Math.max(8, vw - 54)),
+        bottom: Math.min(Math.max(aiDrag.b0 - dy, 8), Math.max(8, vh - 54)),
+      };
+    }
+    function aiDragEnd() {
+      window.removeEventListener('pointermove', aiDragMove);
+      window.removeEventListener('pointerup', aiDragEnd);
+      window.removeEventListener('pointercancel', aiDragEnd);
+      const moved = !!(aiDrag && aiDrag.moved);
+      aiDragging.value = false;
+      aiDrag = null;
+      if (moved) {
+        try { localStorage.setItem('monitor.aiBallPos', JSON.stringify(aiPos.value)); } catch (e) { /* ignore */ }
+      } else {
+        toggleAi();
+      }
+    }
+
+    // ---------------- format helpers ----------------
+    function fmtBytes(b) {
+      if (b === null || b === undefined) return '--';
+      const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+      let i = 0;
+      while (b >= 1024 && i < units.length - 1) { b /= 1024; i++; }
+      return (i === 0 ? Math.round(b) : b.toFixed(1)) + ' ' + units[i];
+    }
+    function fmtRate(bps) {
+      if (bps === null || bps === undefined) return '--';
+      return fmtBytes(bps) + '/s';
+    }
+    function fmtUptime(sec) {
+      const d0 = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+      return (d0 > 0 ? d0 + '天' : '') + h + '时' + m + '分';
+    }
+    function fmtNow() {
+      const dt = new Date();
+      const p = n => String(n).padStart(2, '0');
+      return dt.getFullYear() + '-' + p(dt.getMonth() + 1) + '-' + p(dt.getDate()) + ' ' +
+             p(dt.getHours()) + ':' + p(dt.getMinutes()) + ':' + p(dt.getSeconds());
+    }
+    function tagTheme(s) {
+      s = (s || '').toLowerCase();
+      if (s === 'running' || s === 'active') return 'success';
+      if (['restarting', 'activating', 'deactivating', 'paused'].includes(s)) return 'warning';
+      return 'danger';
+    }
+    function stateText(s) {
+      const map = { running: '运行中', active: '运行中', exited: '已退出', dead: '未运行',
+                    failed: '失败', inactive: '未运行', restarting: '重启中', paused: '已暂停' };
+      return map[(s || '').toLowerCase()] || s || '--';
+    }
+    const BAR_COLORS = {
+      cyan: ['#22d3ee', 'rgba(34,211,238,.35)'],
+      blue: ['#60a5fa', 'rgba(96,165,250,.35)'],
+      amber: ['#fbbf24', 'rgba(251,191,36,.35)'],
+      red: ['#f87171', 'rgba(248,113,113,.35)'],
+    };
+    function barStyle(pct, tone) {
+      const c = BAR_COLORS[tone] || BAR_COLORS.cyan;
+      return {
+        width: Math.min(100, pct || 0) + '%',
+        background: 'linear-gradient(90deg, ' + c[0] + ', ' + c[1] + ')',
+        boxShadow: '0 0 8px ' + c[1],
+      };
+    }
+
+    // ---------------- table data ----------------
+    const procCols = [
+      { colKey: 'name', title: '进程', ellipsis: true },
+      { colKey: 'user', title: '用户', width: 86 },
+      { colKey: 'pid', title: 'PID', width: 68 },
+      { colKey: 'mem', title: '内存 %', width: 76 },
+      { colKey: 'cpu', title: 'CPU %', width: 68 },
+    ];
+    const procRows = computed(() => {
+      if (!d.value || !d.value.processes) return [];
+      return d.value.processes.slice(0, 6).map(p => ({
+        name: p.name, user: p.user, pid: p.pid,
+        mem: (p.mem || 0).toFixed(1) + '%', cpu: (p.cpu || 0).toFixed(1) + '%',
+      }));
+    });
+
+    const systemdRows = computed(() => {
+      if (!d.value) return [];
+      return Object.entries(d.value.systemd).map(([name, st]) => ({
+        name, st, desc: SVC_DESC[name] || '',
+      }));
+    });
+
+    const listenPorts = computed(() => {
+      if (!d.value || !d.value.tcp || !Array.isArray(d.value.tcp.listen_ports)) return [];
+      return d.value.tcp.listen_ports;
+    });
+
+    const dockerCols = [
+      { colKey: 'name', title: '容器', width: 150 },
+      { colKey: 'image', title: '镜像', ellipsis: true },
+      { colKey: 'state', title: '状态', width: 86 },
+      { colKey: 'cpu', title: 'CPU', width: 76 },
+      { colKey: 'mem', title: '内存占用', width: 150 },
+      { colKey: 'status', title: '运行详情', ellipsis: true },
+    ];
+    const dockerRows = computed(() => {
+      if (!d.value || !Array.isArray(d.value.docker)) return [];
+      return d.value.docker.map(c => ({
+        name: c.name, image: c.image, state: c.state, status: c.status,
+        cpu: (c.cpu_percent === null || c.cpu_percent === undefined) ? '--' : c.cpu_percent.toFixed(2) + '%',
+        mem: c.mem_usage ? fmtBytes(c.mem_usage) + (c.mem_limit ? ' / ' + fmtBytes(c.mem_limit) : '') : '--',
+      }));
+    });
+
+    // ---------------- live metrics ----------------
+    async function refresh() {
+      try {
+        const resp = await fetch('api/metrics', { cache: 'no-store' });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        d.value = await resp.json();
+        err.value = false;
+      } catch (e) {
+        err.value = true;
+      }
+    }
+
+    // ---------------- history charts (dark) ----------------
+    function fmtTime(ms) {
+      const dt = new Date(ms);
+      const p = n => String(n).padStart(2, '0');
+      return (dt.getMonth() + 1) + '-' + p(dt.getDate()) + ' ' + p(dt.getHours()) + ':' + p(dt.getMinutes()) + ':' + p(dt.getSeconds());
+    }
+
+    function chartBase(valueFmt) {
+      return {
+        grid: { left: 44, right: 12, top: 30, bottom: 22 },
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: 'rgba(12, 18, 34, .94)',
+          borderColor: 'rgba(126, 148, 184, .25)',
+          textStyle: { color: '#e2e8f0', fontSize: 11 },
+          axisPointer: { type: 'line', lineStyle: { color: 'rgba(139, 155, 180, .5)' } },
+          formatter: (params) => {
+            if (!params || !params.length) return '';
+            let html = '<div style="font-weight:600;margin-bottom:3px">' + fmtTime(params[0].value[0]) + '</div>';
+            for (const p of params) {
+              const v = valueFmt ? valueFmt(p.seriesName, p.value[1]) : p.value[1];
+              html += '<div style="display:flex;align-items:center;gap:6px;margin:1px 0">' +
+                p.marker + '<span style="color:#8b9bb4">' + p.seriesName +
+                '：</span><b>' + v + '</b></div>';
+            }
+            return html;
+          },
+        },
+        legend: {
+          top: 2, right: 4, icon: 'circle', itemWidth: 7, itemHeight: 7, itemGap: 12,
+          textStyle: { fontSize: 10, color: '#8b9bb4' },
+        },
+        xAxis: {
+          type: 'time',
+          axisLine: { lineStyle: { color: 'rgba(126, 148, 184, .2)' } },
+          axisTick: { show: false },
+          axisLabel: { color: '#64748b', fontSize: 10, hideOverlap: true },
+        },
+      };
+    }
+    function pctYAxis() {
+      return {
+        type: 'value', min: 0, max: 100,
+        axisLabel: { formatter: '{value}%', color: '#64748b', fontSize: 10 },
+        splitLine: { lineStyle: { color: 'rgba(126, 148, 184, .09)' } },
+      };
+    }
+    function hexToRgba(hex, alpha) {
+      const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+      return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+    }
+    function line(name, data, color, opts) {
+      const o = Object.assign({
+        name, type: 'line', showSymbol: false, sampling: 'lttb', smooth: 0.35,
+        data, itemStyle: { color }, lineStyle: { width: 1.6, color },
+        emphasis: { focus: 'series' },
+      }, opts || {});
+      if (o.area && !o.areaStyle) {
+        o.areaStyle = {
+          color: {
+            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [
+              { offset: 0, color: hexToRgba(color, 0.30) },
+              { offset: 1, color: hexToRgba(color, 0) },
+            ],
+          },
+        };
+        delete o.area;
+      }
+      return o;
+    }
+
+    const C = { cyan: '#22d3ee', blue: '#60a5fa', purple: '#a78bfa', green: '#34d399', amber: '#fbbf24', red: '#f87171' };
+
+    function renderCharts(points) {
+      charts.cpu.setOption({
+        ...chartBase(),
+        yAxis: [pctYAxis(), {
+          type: 'value', splitLine: { show: false },
+          axisLabel: { color: '#64748b', fontSize: 10 },
+        }],
+        series: [
+          line('CPU 使用率', points.map(p => [p.ts * 1000, p.cpu]), C.cyan, { area: true }),
+          line('1 分钟负载', points.map(p => [p.ts * 1000, p.load1]), C.purple, { yAxisIndex: 1 }),
+        ],
+      }, true);
+
+      charts.mem.setOption({
+        ...chartBase(),
+        yAxis: [pctYAxis()],
+        series: [
+          line('内存使用率', points.map(p => [p.ts * 1000, p.mem]), C.blue, { area: true }),
+          line('Swap 使用率', points.map(p => [p.ts * 1000, p.swap]), C.amber),
+        ],
+      }, true);
+
+      charts.disk.setOption({
+        ...chartBase(),
+        yAxis: [pctYAxis()],
+        series: [
+          line('磁盘使用率', points.map(p => [p.ts * 1000, p.disk]), C.red, { area: true }),
+        ],
+      }, true);
+
+      charts.net.setOption({
+        ...chartBase((name, v) => fmtRate(v)),
+        yAxis: [{
+          type: 'value',
+          axisLabel: { formatter: v => fmtBytes(v) + '/s', color: '#64748b', fontSize: 10 },
+          splitLine: { lineStyle: { color: 'rgba(126, 148, 184, .09)' } },
+        }],
+        series: [
+          line('接收', points.map(p => [p.ts * 1000, p.net_in]), C.green, { area: true }),
+          line('发送', points.map(p => [p.ts * 1000, p.net_out]), C.cyan, { area: true }),
+        ],
+      }, true);
+    }
+
+    async function loadHistory() {
+      histLoading.value = true;
+      try {
+        const resp = await fetch('api/history?window=' + win.value, { cache: 'no-store' });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        histCoverage.value = data.coverage_hours || 0;
+        renderCharts(data.points || []);
+      } catch (e) { /* keep last charts */ }
+      histLoading.value = false;
+    }
+
+    function onResize() { Object.values(charts).forEach(c => c && c.resize()); }
+
+    const histHint = computed(() => {
+      if (histLoading.value) return '加载中…';
+      if (!histCoverage.value) return '历史数据采集中';
+      const h = histCoverage.value;
+      const label = h >= 48 ? '48时' : (h >= 1 ? h.toFixed(1) + '时' : Math.round(h * 60) + '分');
+      return '已积累 ' + label + ' 数据';
+    });
+
+    // ---------------- AI 分析请求 ----------------
+    function startAiCooldown(sec) {
+      aiCooldown.value = sec;
+      clearInterval(aiCoolTimer);
+      aiCoolTimer = setInterval(() => {
+        aiCooldown.value--;
+        if (aiCooldown.value <= 0) clearInterval(aiCoolTimer);
+      }, 1000);
+    }
+    async function loadAi(force) {
+      if (aiLoading.value) return;
+      if (!force && aiCooldown.value > 0 && aiText.value) return; // 冷却期内只展示缓存
+      aiText.value = ''; aiError.value = ''; aiTime.value = '';
+      aiLoading.value = true;
+      aiAbort = new AbortController();
+      const to = setTimeout(() => aiAbort.abort(), 45000);
+      try {
+        const resp = await fetch('api/analyze', { cache: 'no-store', signal: aiAbort.signal });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 429) {
+          const s = data.retry_after || 30;
+          aiError.value = '请求太频繁，请 ' + s + ' 秒后再试';
+          startAiCooldown(s);
+        } else if (!resp.ok) {
+          aiError.value = data.error || ('分析失败（HTTP ' + resp.status + '）');
+        } else {
+          aiText.value = data.analysis || '(模型返回为空)';
+          aiTime.value = fmtNow().slice(11);
+          startAiCooldown(15);
+        }
+      } catch (e) {
+        aiError.value = e.name === 'AbortError' ? '分析超时，请稍后重试' : '网络异常，无法连接分析接口';
+      } finally {
+        clearTimeout(to);
+        aiLoading.value = false;
+      }
+    }
+    function toggleAi() {
+      aiOpen.value = !aiOpen.value;
+      if (aiOpen.value && !aiLoading.value && !aiText.value && !aiError.value) loadAi(false);
+    }
+
+    onMounted(() => {
+      charts.cpu = echarts.init(document.getElementById('chart-cpu'));
+      charts.mem = echarts.init(document.getElementById('chart-mem'));
+      charts.disk = echarts.init(document.getElementById('chart-disk'));
+      charts.net = echarts.init(document.getElementById('chart-net'));
+      window.addEventListener('resize', onResize);
+      clock.value = fmtNow();
+      clockTimer = setInterval(() => { clock.value = fmtNow(); }, 1000);
+      refresh();
+      loadHistory();
+      timer = setInterval(refresh, 3000);
+      histTimer = setInterval(loadHistory, 30000);
+    });
+    onUnmounted(() => {
+      clearInterval(timer); clearInterval(histTimer); clearInterval(clockTimer);
+      clearInterval(aiCoolTimer);
+      if (aiAbort) aiAbort.abort();
+      window.removeEventListener('resize', onResize);
+      Object.values(charts).forEach(c => c && c.dispose());
+    });
+    watch(win, loadHistory);
+
+    return {
+      d, err, win, clock, fmtBytes, fmtRate, fmtUptime, barStyle, tagTheme, stateText,
+      procCols, procRows, systemdRows, dockerCols, dockerRows, listenPorts,
+      histLoading, histHint,
+      aiOpen, aiText, aiError, aiTime, aiLoading, aiCooldown, toggleAi, loadAi, aiAttract,
+      aiBallStyle, aiBubbleStyle, aiDragStart, aiDragging,
+    };
+  }
+}).use(TDesign).mount('#app');
+</script>
+</body>
+</html>
