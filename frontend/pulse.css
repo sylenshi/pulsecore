@@ -24,7 +24,7 @@ em{font-style:normal}
 .ai small{font-size:11px;animation:roll .4s ease-out}
 .bot{animation:float 2.8s ease-in-out infinite}
 .eyes{transform-origin:30px 29px;animation:blink 5.2s infinite}
-.stage .ai:is(:hover,:focus-visible),.stage.paused *,.stage.paused *::after{animation-play-state:paused}
+.stage .ai:is(:hover,:focus-visible),.stage.paused :is(.ai,.bot,.eyes),.stage.paused .beacon::after{animation-play-state:paused}
 @keyframes roam{
   0%,12%,100%{transform:translate(13cqw,6px)}
   24%,33%{transform:translate(2cqw,-4px)}
@@ -122,6 +122,8 @@ nav button[aria-pressed=true]{color:var(--hot);border-color:currentColor;font-we
 .tools{min-height:60px;gap:14px;flex-wrap:wrap}
 select{font-weight:bold;padding-left:0}
 .ranges{margin-left:auto}
+.ranges button,.stepHint{white-space:nowrap}
+.stepHint{font-size:12px}
 .ranges button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 .peak{padding-right:0}
 .timeline{height:clamp(66px,9vh,125px);position:relative;touch-action:pan-y;cursor:ew-resize;user-select:none;background:linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/5% 100%,linear-gradient(#242d2210 1px,transparent 1px) 0 0/100% 25%;border-bottom:1px solid var(--line)}
@@ -148,6 +150,8 @@ th{background:#20241e0a}
 .event{text-align:left;display:block;width:100%;border-bottom:1px solid var(--line)}
 .event time{display:inline-block;color:var(--muted);margin:4px 16px 4px 0}
 @container(max-width:1000px){
+ .tools{gap:7px}
+ .ranges button{padding:8px}
  .key{left:2%;width:22%}
  .key:nth-child(even){right:2%}
  .lead,.info{width:26%;margin:0;padding:8px}
@@ -221,10 +225,15 @@ th{background:#20241e0a}
  .eventBtn{padding-right:0}
  article{padding:12px}
 }
-@container(max-width:395px){
+@container(max-width:620px){
  .tools .ranges{order:3;margin:0}
  .ranges button{padding:7px 5px}
  .tools .peak{font-size:11px}
+ .stepHint{font-size:11px;margin-left:auto}
+ .peak{order:4}
+ .tools:after{content:'';flex-basis:100%;order:2}
+}
+@container(max-width:395px){
  .strip .live{padding:4px 2px;font-size:11px}
  .strip{font-size:11px}
  .ai{animation-name:drift}
@@ -236,9 +245,11 @@ th{background:#20241e0a}
  .core .ram strong{font-size:15px}
  .strip .motion{padding:4px}
  .strip i{margin-right:6px}
- .peak{order:4}
- .reading{margin-left:auto}
- .tools:after{content:'';flex-basis:100%;order:2}
+ .ranges button{padding:7px 4px}
+ .tools .peak{font-size:10px}
+ .reading{font-size:11px}
+ .stepHint{font-size:10px}
+ .tools{column-gap:3px}
  .stamp{display:none}
  .strip{gap:5px}
  .brand{font-size:13px}

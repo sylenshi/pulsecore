@@ -11,6 +11,7 @@ const tracks={
   disk_w:{label:'磁盘写入',mode:'disk'}, net_in:{label:'网络接收',mode:'net'},
   net_out:{label:'网络发送',mode:'net'}, service:{label:'服务与容器变化',mode:'service'}
 }
+const windows={'30m':'30 分钟','2h':'2 小时','6h':'6 小时'}
 const overview=['cpu','mem','disk','net']
 const modals={host:'主机信息',cpu:'负载与处理器',mem:'内存占用前 10 项',disk:'磁盘详情',net:'端口监听',service:'Docker 容器',events:'变化记录',ai:'✧ AI 解读'}
 const date=t=>t?new Date(t*1000+28800000).toISOString().slice(5,19).replace('T',' '):'—'
@@ -31,19 +32,19 @@ function path(list,key,width,height){
   const read=p=>key==='service'?p.events?.length:p[key]
   const max=Math.max(1,...list.map(p=>read(p)??0))
   const duration=list.at(-1).ts-list[0].ts || 1
-  let line='',last=0
+  let line='',connected=false
   for(const p of list){
     const v=read(p)
-    if(v==null){last=0;continue}
+    if(v==null){connected=false;continue}
     const x=(p.ts-list[0].ts)*width/duration
     const y=height-3-(height-6)*v/max
-    line+=(p.ts-last<=90?'L':'M')+x.toFixed(2)+' '+y.toFixed(2)
-    last=p.ts
+    line+=(connected&&!p.gap?'L':'M')+x.toFixed(2)+' '+y.toFixed(2)
+    connected=true
   }
   return line
 }
 async function api(url,signal){
-  const timeout=url.startsWith('analyze')?46000:url.startsWith('history')?30000:15000
+  const timeout=url.startsWith('analyze')?46000:15000
   const resp=await fetch('api/'+url,{cache:'no-store',signal:signal||AbortSignal.timeout(timeout)})
   const data=await resp.json()
   if(!resp.ok)throw Error(data.error||'接口暂不可用')
@@ -51,17 +52,11 @@ async function api(url,signal){
 }
 function changeList(list){
   const result=[]
-  for(let i=0;i<list.length;i++){
-    const p=list[i],a=list[i-1]
+  for(const p of list){
     for(const text of p.events||[])result.push({p,text,mode:'service',track:'service'})
-    if(!a)continue
-    if(p.ts-a.ts>90){
-      result.push({p,text:'采样中断后恢复'})
-      continue
-    }
-    for(const k of ['cpu','mem','swap','disk']){
-      if(Math.abs(p[k]-a[k])>=(k==='cpu'?30:10))
-        result.push({p,mode:tracks[k].mode,track:k,text:tracks[k].label+' '+value(k,a)+' → '+value(k,p)})
+    if(p.gap)result.push({p,text:'采样中断后恢复'})
+    for(const [k,prev] of Object.entries(p.changes||{})){
+      result.push({p,mode:tracks[k].mode,track:k,text:tracks[k].label+' '+prev+'% → '+value(k,p)})
     }
   }
   return result
@@ -69,13 +64,13 @@ function changeList(list){
 
 createApp({setup(){
   const live=shallowRef(null),points=shallowRef([]),selected=shallowRef(null),frame=shallowRef(null)
-  const mode=ref(''),hover=ref(''),track=ref('cpu'),hours=ref(1)
+  const mode=ref(''),hover=ref(''),track=ref('cpu'),range=ref('30m'),resolution=ref(1)
   const shape=ref(),dialog=ref(),modal=ref(''),answer=ref(''),aiTime=ref(''),busy=ref(false)
   const paused=ref(matchMedia('(prefers-reduced-motion: reduce)').matches),playing=ref(false)
   const error=ref(''),frameMsg=ref(''),loading=ref(false),now=ref(Date.now())
   const point=computed(()=>selected.value || points.value.at(-1) || {})
   const d=computed(()=>selected.value?frame.value:live.value)
-  const index=computed(()=>Math.max(0,points.value.indexOf(point.value)))
+  const index=computed(()=>Math.max(0,points.value.findIndex(p=>p.ts===point.value.ts)))
   const readingFrame=ref(false)
   const services=computed(()=>readingFrame.value?Object.keys(live.value?.systemd||{}).map(k=>[k,null]):Object.entries(d.value?.systemd||{}))
   const failed=computed(()=>services.value.filter(([,s])=>s!=null&&s!=='active').length)
@@ -147,42 +142,47 @@ createApp({setup(){
     return points.value.reduce((a,b)=>b[track.value]>a[track.value]?b:a)
   })
   const curve=computed(()=>path(points.value,track.value,1200,84))
-  const mini=computed(()=>Object.fromEntries(overview.slice(0,3).map(k=>[k,path(points.value.slice(-60),k,144,25)])))
+  const mini=computed(()=>Object.fromEntries(overview.slice(0,3).map(k=>[k,path(points.value,k,144,25)])))
   const start=computed(()=>points.value[0]?.ts||0)
   const span=computed(()=>points.value.at(-1)?.ts-start.value||1)
-  const shortDate=t=>date(t).slice(hours.value>6?0:6,-3)
+  const shortDate=t=>date(t).slice(6,-3)
   const tick=n=>points.value.length?shortDate(start.value+span.value*(n-1)/4):'—'
   const pos=p=>p.ts?(p.ts-start.value)/span.value*100:0
 
-  // Publish the snapshot and matching curve together, even across a sampling boundary.
-  let generation=0
-  async function refresh(next=hours.value){
-    const id=++generation
-    const change=next!==hours.value
-    const after=change?0:points.value.at(-1)?.ts||0
-    loading.value=!after
+  // Rebuild buckets on each refresh: the live bucket and peak positions
+  // can change, so appending raw deltas would gradually undo downsampling.
+  let pending
+  async function refresh(next=range.value){
+    pending?.abort()
+    const ctrl=new AbortController()
+    pending=ctrl
+    const timeout=setTimeout(()=>ctrl.abort(),15000)
+    loading.value=!live.value||next!==range.value
     try{
-      const [m,h]=await Promise.all([api('metrics'),api('history?window='+next+'h&after='+after)])
-      if(id!==generation)return
-      const cut=m.ts-next*3600
-      const merged=(change?[]:points.value).concat(h.points.filter(p=>p.ts>after&&p.ts<=m.ts))
-      if(merged.at(-1)?.ts!==m.ts)merged.push({ts:m.ts,cpu:m.cpu.percent,mem:m.memory.percent,
-        disk:m.disk.percent,swap:m.swap.percent,load1:m.load['1m'],disk_r:m.disk_io.read_rate,disk_w:m.disk_io.write_rate,
-        net_in:m.network.recv_rate,net_out:m.network.sent_rate,events:[]})
-      const list=merged.filter(p=>p.ts>=cut)
-      if(selected.value){
-        const match=list.find(p=>p.ts===selected.value.ts)
-        if(!match)goLive()
-        else if(change)selected.value=match
+      const h=await api('history?window='+next+'&include_live=true',ctrl.signal)
+      if(ctrl!==pending)return
+      const list=h.points,p=selected.value
+      if(!list.length||list.at(-1).ts!==h.live.ts)throw Error('快照与曲线不同步')
+      if(p){
+        if(p.ts<list[0].ts||p.ts>h.live.ts)goLive()
+        else{
+          // Keep the exact frame under the cursor even between bucket boundaries.
+          const i=list.findIndex(v=>v.ts>=p.ts)
+          if(list[i].ts!==p.ts)list.splice(i,0,{...p,changes:null,gap:false})
+        }
       }
       points.value=list
-      live.value=m
-      hours.value=next
+      live.value=h.live
+      range.value=next
+      resolution.value=h.step_seconds/60
       error.value=''
-    }catch{if(id===generation)error.value='更新失败，稍后自动重试'}
-    finally{if(id===generation)loading.value=false}
+    }catch{if(ctrl===pending)error.value='更新失败，稍后自动重试'}
+    finally{
+      clearTimeout(timeout)
+      if(ctrl===pending){loading.value=false;pending=null}
+    }
   }
-  function change(h){if(h!==hours.value){cycling.value=false;stop();refresh(h)}}
+  function change(k){if(k!==range.value||loading.value){cycling.value=false;stop();refresh(k)}}
   let timer
   function stop(){clearInterval(timer);playing.value=false}
   function goLive(){stop();selected.value=null;focus('')}
@@ -305,7 +305,7 @@ createApp({setup(){
       cores:cores.value,services:services.value
     }))
   })
-  return {shape,mode,hover,track,hours,paused,playing,dialog,modal,answer,aiTime,busy,loading,error,frameMsg,
+  return {shape,mode,hover,track,windows,range,resolution,paused,playing,dialog,modal,answer,aiTime,busy,loading,error,frameMsg,
     names,heads,overview,tracks,live,selected,point,points,d,index,status,warning,uptime,failed,services,
     serviceText,cores,interval,scenes,lead,nextScene,cycling,advance,toggleCycle,toggleMotion,tip,summary,rows,moreLabel,title,table,events,markers,peak,curve,mini,tick,pos,shortDate,
     date,bytes,value,focus,change,choose,step,play,goLive,refresh:()=>refresh(),drag,move,tilt,relax,escape,open,jump,analyze,nodeStyle}

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>PULSE · SHIENHAO 服务器监控</title>
   <link rel="icon" href="favicon.png">
-  <link rel="stylesheet" href="pulse.css?v=2.1">
+  <link rel="stylesheet" href="pulse.css?v=2.2">
 </head>
 <body>
 <div id="app" v-cloak @keydown.esc="escape">
@@ -126,8 +126,9 @@
         <option v-for="(r,k) in tracks" :key="k" :value="k">{{r.label}}</option>
       </select>
       <span class="reading">{{value(track,point)}}</span>
+      <small class="stepHint" title="额外保留峰值、资源突变与服务变化">每 {{resolution}} 分钟取点</small>
       <div class="ranges">
-        <button v-for="h in [1,6,24,48]" :key="h" :aria-pressed="hours===h" @click="change(h)">{{h}}H</button>
+        <button v-for="(label,k) in windows" :key="k" :aria-pressed="range===k" @click="change(k)">{{label}}</button>
       </div>
       <button class="peak" v-if="peak" @click="jump({p:peak,mode:tracks[track].mode,track})">◆ {{shortDate(peak.ts)}}　峰值 {{value(track,peak)}}</button>
     </div>
@@ -152,11 +153,11 @@
       <button class="eventBtn" @click="open('events')">变化记录 · {{events.length}} ↗</button>
     </div>
   </section>
-  <footer>SHIENHAO.CN <span>每 {{interval}} 秒采样 · 保留 {{live?.retention_hours||48}} 小时</span></footer>
+  <footer>SHIENHAO.CN <span>采样 {{interval}} 秒 · 回放间隔 {{resolution}} 分钟</span></footer>
   <dialog ref="dialog" @click.self="dialog.close()" aria-labelledby="modalTitle">
     <article>
       <div class="itop"><h2 id="modalTitle">{{title}}</h2><button @click="dialog.close()">关闭 ×</button></div>
-      <small>{{modal==='events'?'最近 '+hours+' 小时':modal==='ai'?aiTime:date(point.ts)}}</small>
+      <small>{{modal==='events'?'最近 '+windows[range]:modal==='ai'?aiTime:date(point.ts)}}</small>
       <p role="status" v-if="modal==='ai'">{{answer}}</p>
       <section v-else-if="modal==='events'">
         <button class="event" v-for="e in events.slice().reverse()" @click="jump(e)">
@@ -174,7 +175,7 @@
   </dialog>
 </div>
 <script src="lib/vue.global.prod.js"></script>
-<script src="orbit.js?v=2.1"></script>
-<script src="pulse.js?v=2.1.1"></script>
+<script src="orbit.js?v=2.2"></script>
+<script src="pulse.js?v=2.2"></script>
 </body>
 </html>

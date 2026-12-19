@@ -10,7 +10,7 @@ Security model (strictly read-only):
 
 A background collector thread samples every 60s, caches the snapshot in
 memory (so /metrics responds in milliseconds) and persists numeric series
-into SQLite for 48 hours (/history).
+into SQLite for 48 hours. Replay serves up to 6 hours.
 """
 import json
 import os
@@ -35,7 +35,8 @@ DB_PATH = os.path.join(BASE_DIR, "data", "monitor.db")
 
 INTERVAL = 60               # seconds between samples
 RETENTION = 48 * 3600       # keep 48h of raw samples
-WINDOWS = {"1h": 3600, "6h": 21600, "24h": 86400, "48h": 172800}
+# Replay duration and time bucket in seconds. Keep original timestamps for /frame.
+WINDOWS = {"30m": (1800, 60), "2h": (7200, 120), "6h": (21600, 300)}
 
 SYSTEMD_SERVICES = ["agenticapi", "octop", "nginx", "monitor-api"]
 DOCKER_TIMEOUT = 6
@@ -358,7 +359,7 @@ async def lifespan(_app):
 app = FastAPI(title="Server Monitor", docs_url=None, redoc_url=None,
               openapi_url=None, lifespan=lifespan)
 # Multi-hour history is highly repetitive. Avoid compressing small polls.
-app.add_middleware(GZipMiddleware, minimum_size=8192, compresslevel=3)
+app.add_middleware(GZipMiddleware, minimum_size=4096, compresslevel=3)
 
 
 @app.get("/metrics")
@@ -385,33 +386,69 @@ def frame(ts: float):
     return _frame(ts) or JSONResponse(status_code=404, content={"error": "没有此时刻的快照"})
 
 
+def _replay_points(rows, step):
+    """Last real sample per bucket plus peaks, changes and both sides of gaps."""
+    if not rows:
+        return []
+    keys = ("ts", "cpu", "mem", "swap", "disk", "net_in", "net_out", "load1", "disk_r", "disk_w")
+    buckets, peaks = {}, {}
+    points = []
+    keep = {0}
+    for i, row in enumerate(rows):
+        p = dict(zip(keys, row))
+        p["events"] = json.loads(row[10]) if row[10] else None
+        buckets[int(p["ts"] // step)] = i
+        if p["events"]:
+            keep.add(i)
+        if i:
+            prev = points[-1]
+            if p["ts"] - prev["ts"] > INTERVAL * 1.5:
+                p["gap"] = True
+                keep.update((i - 1, i))
+            else:
+                for k in ("cpu", "mem", "swap", "disk"):
+                    if p[k] is None or prev[k] is None:
+                        continue
+                    if abs(p[k] - prev[k]) >= (30 if k == "cpu" else 10):
+                        p.setdefault("changes", {})[k] = prev[k]
+                        keep.add(i)
+        points.append(p)
+        for k in keys[1:]:
+            if p[k] is not None and (k not in peaks or p[k] > points[peaks[k]][k]):
+                peaks[k] = i
+    keep.update(buckets.values())
+    keep.update(peaks.values())
+    return [points[i] for i in sorted(keep)]
+
+
 @app.get("/history")
-def history(window: str = Query("1h"), after: float = 0):
-    secs = WINDOWS.get(window)
-    if secs is None:
+def history(window: str = Query("30m"), after: float = 0, include_live: bool = False):
+    if window not in WINDOWS:
         return JSONResponse(status_code=400,
                             content={"error": "invalid window, use one of: " + ", ".join(WINDOWS)})
+    secs, step = WINDOWS[window]
+    # Anchor the curve and live panel to the same committed sample.
+    with _lock:
+        snapshot = dict(_cache)
+    if include_live and not snapshot:
+        return JSONResponse(status_code=503, content={"error": "warming up"})
+    end = snapshot["ts"] if include_live else time.time()
     conn = _db_conn()
     try:
         rows = conn.execute(
             "SELECT ts, cpu, mem_pct, swap_pct, disk_pct, net_in, net_out, load1, disk_r, disk_w, events "
-            "FROM samples LEFT JOIN frames USING(ts) WHERE ts >= ? AND ts > ? ORDER BY ts",
-            (time.time() - secs, after),
+            "FROM samples LEFT JOIN frames USING(ts) WHERE ts >= ? AND ts <= ? AND ts > ? ORDER BY ts",
+            (end - secs, end, after),
         ).fetchall()
-        first = conn.execute("SELECT MIN(ts) FROM samples").fetchone()[0]
     finally:
         conn.close()
-    coverage_hours = round((time.time() - first) / 3600, 2) if first else 0.0
+    points = _replay_points(rows, step)
     return {
         "window": window,
-        "count": len(rows),
-        "coverage_hours": coverage_hours,
-        "points": [
-            {"ts": r[0], "cpu": r[1], "mem": r[2], "swap": r[3], "disk": r[4],
-             "net_in": r[5], "net_out": r[6], "load1": r[7], "disk_r": r[8], "disk_w": r[9],
-             "events": json.loads(r[10]) if r[10] else None}
-            for r in rows
-        ],
+        "count": len(points),
+        "step_seconds": step,
+        "points": points,
+        **({"live": snapshot} if include_live else {}),
     }
 
 
