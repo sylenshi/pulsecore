@@ -43,7 +43,8 @@ function path(list,key,width,height){
   return line
 }
 async function api(url,signal){
-  const resp=await fetch('api/'+url,{cache:'no-store',signal:signal||AbortSignal.timeout(url.startsWith('analyze')?46000:15000)})
+  const timeout=url.startsWith('analyze')?46000:url.startsWith('history')?30000:15000
+  const resp=await fetch('api/'+url,{cache:'no-store',signal:signal||AbortSignal.timeout(timeout)})
   const data=await resp.json()
   if(!resp.ok)throw Error(data.error||'接口暂不可用')
   return data

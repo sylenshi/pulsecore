@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 
 import psutil
 from fastapi import FastAPI, Query, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -356,6 +357,8 @@ async def lifespan(_app):
 
 app = FastAPI(title="Server Monitor", docs_url=None, redoc_url=None,
               openapi_url=None, lifespan=lifespan)
+# Multi-hour history is highly repetitive. Avoid compressing small polls.
+app.add_middleware(GZipMiddleware, minimum_size=8192, compresslevel=3)
 
 
 @app.get("/metrics")
