@@ -1,10 +1,12 @@
 const {ref,shallowRef,computed,watch,onMounted,createApp}=Vue
 
 const names={cpu:'CPU',mem:'内存',disk:'磁盘',net:'网络',service:'服务'}
-const heads={cpu:'CPU 与平均负载',mem:'内存占用最高的进程',disk:'容量与磁盘 I/O',net:'网络吞吐与连接',service:'系统服务'}
+const scenes={'':'脉搏',cpu:'CPU + 内存',disk:'磁盘',net:'网络',service:'服务'}
+const sequence=Object.keys(scenes)
+const heads={cpu:'内存占用前 3 项',disk:'磁盘 I/O',net:'网络连接',service:'系统服务'}
 const tracks={
   cpu:{label:'CPU 使用率',mode:'cpu'}, load1:{label:'1 分钟负载',mode:'cpu'},
-  mem:{label:'内存使用率',mode:'mem'}, swap:{label:'Swap 使用率',mode:'mem'},
+  mem:{label:'内存使用率',mode:'cpu'}, swap:{label:'Swap 使用率',mode:'cpu'},
   disk:{label:'磁盘使用率',mode:'disk'}, disk_r:{label:'磁盘读取',mode:'disk'},
   disk_w:{label:'磁盘写入',mode:'disk'}, net_in:{label:'网络接收',mode:'net'},
   net_out:{label:'网络发送',mode:'net'}, service:{label:'服务与容器变化',mode:'service'}
@@ -73,13 +75,14 @@ createApp({setup(){
   const point=computed(()=>selected.value || points.value.at(-1) || {})
   const d=computed(()=>selected.value?frame.value:live.value)
   const index=computed(()=>Math.max(0,points.value.indexOf(point.value)))
-  const services=computed(()=>Object.entries(d.value?.systemd||{}))
-  const failed=computed(()=>services.value.filter(([,s])=>s!=='active').length)
+  const readingFrame=ref(false)
+  const services=computed(()=>readingFrame.value?Object.keys(live.value?.systemd||{}).map(k=>[k,null]):Object.entries(d.value?.systemd||{}))
+  const failed=computed(()=>services.value.filter(([,s])=>s!=null&&s!=='active').length)
   const serviceText=computed(()=>d.value?(services.value.length-failed.value)+' / '+services.value.length:'—')
   const status=computed(()=>{
     if(error.value)return '连接异常'
     if(!live.value)return '正在连接'
-    if(now.value-live.value.ts*1000>90000)return '采样延迟'
+    if(now.value-live.value.ts*1000>Math.max(90,interval.value*2)*1000)return '采样延迟'
     return failed.value?'服务异常':'实时在线'
   })
   const warning=computed(()=>status.value!=='实时在线')
@@ -87,18 +90,27 @@ createApp({setup(){
     const n=d.value?.uptime_seconds||0
     return Math.floor(n/86400)+' 天 '+Math.floor(n/3600%24)+' 时 '+Math.floor(n/60%60)+' 分'
   })
-  const capacity=computed(()=>mode.value==='mem'?d.value?.memory:d.value?.disk)
-  const cores=computed(()=>d.value?.cpu.per_core||[])
+  const interval=computed(()=>live.value?.sample_interval||60)
+  const cycling=ref(false)
+  const nextScene=computed(()=>sequence[(sequence.indexOf(mode.value)+1)%sequence.length])
+  const lead=computed(()=>{
+    const s=d.value,p=point.value
+    switch(mode.value){
+      case 'cpu':return ['CPU · '+(s?.cpu.cores||'—')+' 核',value('cpu',p),s?'负载 · 1 / 5 / 15 分':'1 分钟负载',s?Object.values(s.load).join(' / '):value('load1',p)]
+      case 'disk':return ['可用空间',bytes(s?.disk.free),'已用 / 总容量',bytes(s?.disk.used)+' / '+bytes(s?.disk.total)]
+      case 'net':return ['累计接收 ↓',bytes(s?.network.bytes_recv),'累计发送 ↑',bytes(s?.network.bytes_sent)]
+      case 'service':return ['运行中的容器',Array.isArray(s?.docker)?s.docker.filter(c=>c.state==='running').length+' / '+s.docker.length:'—','已停止',Array.isArray(s?.docker)?s.docker.filter(c=>c.state!=='running').map(c=>c.name).join('、')||'无':'—']
+      default:return []
+    }
+  })
+  const cores=computed(()=>readingFrame.value?live.value.cpu.per_core.map(()=>null):d.value?.cpu.per_core||[])
   const rows=computed(()=>{
     const s=d.value
     if(!s)return []
     switch(mode.value){
-      case 'cpu': return [['总使用率',s.cpu.percent+'%',s.cpu.percent],
-        ...Object.entries(s.load).map(([k,v])=>[parseInt(k)+' 分钟平均负载',v])]
-      case 'mem': return s.processes.slice(0,3).map(p=>[p.name,p.mem+'%',p.mem])
-      case 'net': return [['↓ 接收',value('net_in',point.value)],['↑ 发送',value('net_out',point.value)],
-        ['已建立 TCP 连接',s.tcp.established],['监听',s.tcp.listen]]
-      case 'disk': return [['已用',bytes(s.disk.used)],['可用',bytes(s.disk.free)],['读取',value('disk_r',point.value)],['写入',value('disk_w',point.value)]]
+      case 'cpu':return s.processes.slice(0,3).map(p=>[p.name,p.mem+'%',p.mem])
+      case 'net':return [['已建立 TCP 连接',s.tcp.established],['监听',s.tcp.listen],['TIME_WAIT',s.tcp.time_wait]]
+      case 'disk':return [['读取',value('disk_r',point.value)],['写入',value('disk_w',point.value)],['累计读取',bytes(s.disk_io.read_bytes)]]
       case 'service':return services.value.map(([n,v])=>[n,({active:'● 运行中',inactive:'○ 已停止',failed:'⚠ 失败'})[v]||v])
     }
     return []
@@ -107,14 +119,13 @@ createApp({setup(){
     const s=d.value
     if(!s)return ''
     switch(mode.value){
-      case 'cpu':return s.cpu.cores+' 个逻辑核心'
-      case 'mem':return '可用 '+bytes(s.memory.available)+' · Swap '+s.swap.percent+'%'
-      case 'net':return '累计 ↓ '+bytes(s.network.bytes_recv)+' ↑ '+bytes(s.network.bytes_sent)
-      case 'service':return Array.isArray(s.docker)?'运行容器 '+s.docker.filter(c=>c.state==='running').length+' / '+s.docker.length:'容器数据不可用'
+      case 'cpu':return '可用 '+bytes(s.memory.available)+' · Swap '+s.swap.percent+'%'
+      case 'net':return 'CLOSE_WAIT  '+s.tcp.close_wait
+      case 'service':return failed.value?failed.value+' 项服务异常':'服务均在运行'
       case 'disk':return '累计写入 '+bytes(s.disk_io.write_bytes)
     }
   })
-  const moreLabel=computed(()=>({cpu:'处理器',mem:'进程详情',net:'端口监听',service:'Docker',disk:'磁盘详情'})[mode.value])
+  const moreLabel=computed(()=>({cpu:'进程详情',net:'端口监听',service:'Docker',disk:'磁盘详情'})[mode.value])
   const title=computed(()=>modals[modal.value])
   const table=computed(()=>{
     const s=d.value
@@ -170,13 +181,14 @@ createApp({setup(){
     }catch{if(id===generation)error.value='更新失败，稍后自动重试'}
     finally{if(id===generation)loading.value=false}
   }
-  function change(h){if(h!==hours.value){stop();refresh(h)}}
+  function change(h){if(h!==hours.value){cycling.value=false;stop();refresh(h)}}
   let timer
   function stop(){clearInterval(timer);playing.value=false}
-  function goLive(){stop();selected.value=null}
-  function choose(p){stop();selected.value=p||null}
+  function goLive(){stop();selected.value=null;focus('')}
+  function choose(p){cycling.value=false;stop();selected.value=p||null}
   function step(n){choose(points.value[Math.max(0,Math.min(points.value.length-1,index.value+n))])}
   function play(){
+    cycling.value=false
     if(playing.value)return stop()
     if(index.value===points.value.length-1)selected.value=points.value[0]
     playing.value=true
@@ -187,23 +199,26 @@ createApp({setup(){
   }
   const cache=new Map()
   watch(selected,(p,_,cleanup)=>{
+    readingFrame.value=false
     frame.value=null
     if(!p)return
     if(p.events==null){frameMsg.value='这个时段仅有资源曲线，尚无系统快照。';return}
     if(p.ts===live.value?.ts){frame.value=live.value;return}
     if(cache.has(p.ts)){frame.value=cache.get(p.ts);return}
     frameMsg.value='正在读取快照…'
+    readingFrame.value=true
     const ctrl=new AbortController()
     const timeout=setTimeout(()=>ctrl.abort(),10000)
     const t=setTimeout(async()=>{
       try{
         const f=await api('frame?ts='+p.ts,ctrl.signal)
-        if(selected.value!==p || f.ts!==p.ts)return
+        if(selected.value!==p)return
+        if(f.ts!==p.ts)throw Error('快照时间不匹配')
         cache.set(p.ts,f)
         if(cache.size>90)cache.delete(cache.keys().next().value)
         frame.value=f
       }catch{if(selected.value===p)frameMsg.value='该时刻的快照暂不可用'}
-      finally{clearTimeout(timeout)}
+      finally{clearTimeout(timeout);if(selected.value===p)readingFrame.value=false}
     },90)
     cleanup(()=>{clearTimeout(t);clearTimeout(timeout);ctrl.abort()})
   },{flush:'sync'})
@@ -225,14 +240,27 @@ createApp({setup(){
     pointer.y=(e.clientY-r.top)/r.height-.5
   }
   function relax(){pointer.x=pointer.y=0}
-  function focus(key){
-    mode.value=key;hover.value='';relax()
-    if(key)track.value=key==='net'?'net_in':key
-    else if(track.value==='service')track.value='cpu'
+  // One cycle for manual taps and optional auto-play. Preserve history on
+  // scene changes; only “回到实时” clears the replay position.
+  let carouselTimer
+  function focus(key,automatic=false){
+    if(!automatic)cycling.value=false
+    mode.value=key==='mem'?'cpu':key;hover.value='';relax()
+    track.value=key==='net'?'net_in':key||'cpu'
   }
+  function advance(){focus(nextScene.value)}
+  watch(cycling,on=>{
+    clearInterval(carouselTimer)
+    if(on)carouselTimer=setInterval(()=>focus(nextScene.value,true),8000)
+  })
+  function toggleCycle(){
+    if(!cycling.value){stop();focus(nextScene.value,true)}
+    cycling.value=!cycling.value
+  }
+  function toggleMotion(){cycling.value=false;paused.value=!paused.value}
   watch(track,k=>{if(mode.value&&tracks[k].mode!==mode.value)mode.value=tracks[k].mode})
-  function open(key){stop();modal.value=key;dialog.value.showModal()}
-  function escape(){if(!dialog.value.open)focus('')}
+  function open(key){cycling.value=false;stop();modal.value=key;dialog.value.showModal()}
+  function escape(){if(!dialog.value.open)goLive()}
   function jump(e){
     dialog.value.close()
     choose(e.p)
@@ -247,10 +275,30 @@ createApp({setup(){
   }
 
   const nodeStyle=(i,count)=>pulseNode(mode.value,i,count)
+  const tipIndex=ref(0)
+  const tips=computed(()=>{
+    if(busy.value)return ['解读中…']
+    if(!d.value)return [frameMsg.value?'暂无快照':'连接中…']
+    const p=point.value
+    return ['点我解读','CPU '+value('cpu',p),'内存 '+value('mem',p),'磁盘 '+value('disk',p),'服务 '+serviceText.value]
+  })
+  const tip=computed(()=>tips.value[tipIndex.value%tips.value.length])
   onMounted(()=>{
-    refresh()
-    setInterval(()=>{now.value=Date.now();if(!document.hidden&&!loading.value)refresh()},30000)
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();else stop()})
+    let poll
+    async function sync(){
+      clearTimeout(poll)
+      if(document.hidden)return
+      now.value=Date.now()
+      if(!loading.value)await refresh()
+      clearTimeout(poll)
+      if(!document.hidden)poll=setTimeout(sync,error.value?10000:interval.value*1000)
+    }
+    sync()
+    setInterval(()=>{if(!document.hidden&&!paused.value&&!busy.value)tipIndex.value++},5200)
+    document.addEventListener('visibilitychange',()=>{
+      if(!document.hidden)sync()
+      else{clearTimeout(poll);stop();cycling.value=false}
+    })
     orbit(shape.value,()=>({
       mode:mode.value,hover:hover.value,pointer,pause:paused.value,point:point.value,
       cores:cores.value,services:services.value
@@ -258,6 +306,6 @@ createApp({setup(){
   })
   return {shape,mode,hover,track,hours,paused,playing,dialog,modal,answer,aiTime,busy,loading,error,frameMsg,
     names,heads,overview,tracks,live,selected,point,points,d,index,status,warning,uptime,failed,services,
-    serviceText,cores,capacity,summary,rows,moreLabel,title,table,events,markers,peak,curve,mini,tick,pos,shortDate,
+    serviceText,cores,interval,scenes,lead,nextScene,cycling,advance,toggleCycle,toggleMotion,tip,summary,rows,moreLabel,title,table,events,markers,peak,curve,mini,tick,pos,shortDate,
     date,bytes,value,focus,change,choose,step,play,goLive,refresh:()=>refresh(),drag,move,tilt,relax,escape,open,jump,analyze,nodeStyle}
 }}).mount('#app')

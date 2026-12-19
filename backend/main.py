@@ -8,7 +8,7 @@ Security model (strictly read-only):
 - GET /analyze additionally makes one outbound LLM call (key from
   backend/.env, rate-limited); still no local write surface
 
-A background collector thread samples every 30s, caches the snapshot in
+A background collector thread samples every 60s, caches the snapshot in
 memory (so /metrics responds in milliseconds) and persists numeric series
 into SQLite for 48 hours (/history).
 """
@@ -32,7 +32,7 @@ from fastapi.responses import JSONResponse
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "data", "monitor.db")
 
-INTERVAL = 30               # seconds between samples
+INTERVAL = 60               # seconds between samples
 RETENTION = 48 * 3600       # keep 48h of raw samples
 WINDOWS = {"1h": 3600, "6h": 21600, "24h": 86400, "48h": 172800}
 
@@ -276,6 +276,8 @@ def _sample_once(conn, prev):
 
     snapshot = {
         "ts": now,
+        "sample_interval": INTERVAL,
+        "retention_hours": RETENTION // 3600,
         "time": datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S"),
         "uptime_seconds": int(now - psutil.boot_time()),
         "sysinfo": SYSINFO,
@@ -417,8 +419,6 @@ def history(window: str = Query("1h"), after: float = 0):
 # backend/.env (MONITOR_AI_KEY) and never reaches the frontend; this API
 # stays GET-only and writes nothing locally.
 
-AI_API_BASE = os.environ.get("AI_API_BASE", "https://platform.shienhao.cn/v1")
-AI_MODEL = os.environ.get("AI_MODEL", "step-5-preview")
 AI_TIMEOUT = 40            # seconds allowed for the upstream LLM call
 AI_MAX_TOKENS = 1000      # reasoning models spend tokens thinking before answering
 
@@ -446,6 +446,8 @@ def _load_dotenv(path):
 
 
 _load_dotenv(os.path.join(BASE_DIR, ".env"))
+AI_API_BASE = os.environ.get("AI_API_BASE", "https://platform.shienhao.cn/v1")
+AI_MODEL = os.environ.get("AI_MODEL", "step-5")
 AI_API_KEY = os.environ.get("MONITOR_AI_KEY", "")
 
 AI_SYSTEM_PROMPT = """你是一名运维助手，负责解读一台个人服务器的实时监控快照，用中文给出简明分析。
@@ -580,7 +582,7 @@ def _call_llm(payload_text):
     with urllib.request.urlopen(req, timeout=AI_TIMEOUT) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     msg = data["choices"][0]["message"]
-    return (msg.get("content") or msg.get("reasoning_content") or "").strip()
+    return (msg.get("content") or "").strip()
 
 
 @app.get("/analyze")
@@ -607,9 +609,22 @@ def analyze(request: Request, ts: float = None):
     )
     try:
         text = _call_llm(payload_text)
+    except urllib.error.HTTPError as exc:
+        print(f"AI model {AI_MODEL}: HTTP {exc.code}", flush=True)
+        message = {
+            404: "AI 模型或接口不可用，请检查上游配置",
+            429: "AI 上游繁忙或额度不足，请稍后再试",
+            401: "AI 上游认证失败，请检查服务端配置",
+            403: "AI 上游拒绝访问，请检查模型权限",
+        }.get(exc.code, "AI 上游调用失败，请稍后再试")
+        return JSONResponse(status_code=502, content={"error": message})
+    except TimeoutError:
+        return JSONResponse(status_code=504, content={"error": "AI 解读超时，请稍后再试"})
     except Exception:  # noqa: BLE001 - never leak upstream/key details
         traceback.print_exc()
         return JSONResponse(status_code=502, content={"error": "AI 上游调用失败，请稍后再试"})
+    if not text:
+        return JSONResponse(status_code=502, content={"error": "AI 未返回解读内容，请稍后再试"})
     return {"analysis": text}
 
 

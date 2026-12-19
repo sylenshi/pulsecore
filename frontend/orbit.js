@@ -1,12 +1,9 @@
 // Both the label layer and particle layer use coordinates in the same square.
 function locations(mode,n) {
   return Array.from({length:n},(_,i)=>{
-    if(mode==='service'){
-      const a=i*Math.PI*2/n
-      return {x:.306*Math.sin(a),y:-.306*Math.cos(a)}
-    }
-    const cols=Math.ceil(Math.sqrt(n)),rows=Math.ceil(n/cols)
-    return {x:((i%cols)-(cols-1)/2)*.84/cols,y:(Math.floor(i/cols)-(rows-1)/2)*.84/cols}
+    const a=(i-(mode==='cpu' ? .5:0))*Math.PI*2/n
+    const r=mode==='cpu' ? .346:.306
+    return {x:r*Math.sin(a),y:-r*Math.cos(a)}
   })
 }
 function pulseNode(mode,i,n) {
@@ -93,7 +90,7 @@ function orbit(canvas,read) {
   }
   function gauge() {
     const disk=mode==='disk'
-    const percentage=(mode==='service'?0:p[mode]||0)/100
+    const percentage=disk?(p.disk||0)/100:0
     const size=Math.max(1,S*.0044)
     for(let i=0;i<N;i++){
       const band=i%16,angle=tau*(Math.floor(i/16)+(band%2)*.5)/(N/16)
@@ -108,17 +105,28 @@ function orbit(canvas,read) {
   }
   function clusters() {
     const svc=mode==='service',count=svc?services.length:cores.length
-    if(!count)return gauge()
+    // Reserve a stable group for the memory pie even if an older record
+    // only has totals. The remaining particles become the CPU spheres.
+    const pie=svc?0:count?Math.floor(N*.34):N
+    for(let i=0;i<pie;i++){
+      const r=.193*Math.sqrt((i+.5)/pie),a=(i*2.399963)%tau
+      const lit=a<tau*mem/100
+      dot(i,r*Math.sin(a),-r*Math.cos(a),Math.max(.94,S*.0045),lit ? .25:.78,lit?1:0,lit ? .96:.69)
+    }
+    if(!count){
+      if(svc)gauge()
+      return
+    }
     const key=mode+count
     if(key!==nodeKey){nodes=locations(mode,count);nodeKey=key}
-    for(let i=0;i<N;i++){
-      const f=ranks[i]*count,k=Math.floor(f),center=nodes[k]
-      const bad=svc&&services[k][1]!=='active'
+    for(let i=pie;i<N;i++){
+      const f=(i-pie)*count/(N-pie),k=Math.floor(f),center=nodes[k]
+      const bad=svc&&services[k][1]!=null&&services[k][1]!=='active'
       const intensity=svc?(bad?1:.12):cores[k]/100
       const a=i*2.399963+clusterPhase[k]
       const u=(f-k)*2-1
       const r=Math.sqrt(1-u*u),x=r*Math.cos(a),z=r*Math.sin(a)
-      const radius=(svc ? .121 : .326/Math.ceil(Math.sqrt(count)))*
+      const radius=(svc ? .121 : Math.min(.125,.94/count))*
         (1+(.025+intensity*.09)*Math.sin(4*phase+k)+(bad ? .09*spin[i]*Math.sin(phase*10) : 0))
       const Y=u*.84-z*.542,D=u*.542+z*.84
       const lit=svc?bad:((Y+1)*.5>1-intensity)
@@ -161,7 +169,7 @@ function orbit(canvas,read) {
     turn=reduce.matches?1:clamp((now-started)/730)
     const settled=turn===1&&(reduce.matches||last>=started+730)
     const unchanged=p===m.point&&cores===m.cores&&services===m.services
-    if(!changed&&!resized&&settled&&unchanged&&(still||mode==='mem'||dt<24))return
+    if(!changed&&!resized&&settled&&unchanged&&(still||dt<24))return
     last=now
     const step=still?0:Math.min(dt,64)/1000
     const follow=still?1:1-Math.exp(-Math.min(dt,120)/110)
@@ -180,8 +188,8 @@ function orbit(canvas,read) {
       clusterPhase[i]=(clusterPhase[i]||0)+step*(.23+drive)
     }
     const mobile=w<=700
-    mid=mode&&!mobile?w*.265:w*.5
-    S=Math.min(h,mode&&!mobile?w*.51:w)
+    mid=w*.5
+    S=Math.min(h,mode&&!mobile?w*.49:w)
     overviewScale=mobile ? .312 : Math.min(.358,.205*w/S)
     heads.fill(-1)
     if(!mode)torus()
