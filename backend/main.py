@@ -127,6 +127,7 @@ def _docker():
             ["docker", "ps", "-a", "--format", "{{json .}}"],
             capture_output=True, text=True, timeout=DOCKER_TIMEOUT,
         )
+        out.check_returncode()
         containers = []
         for line in out.stdout.splitlines():
             line = line.strip()
@@ -243,6 +244,7 @@ def _init_db():
                cpu REAL, mem_pct REAL, mem_used INTEGER, swap_pct REAL, disk_pct REAL,
                net_in REAL, net_out REAL, load1 REAL, disk_r REAL, disk_w REAL)"""
     )
+    conn.execute("CREATE TABLE IF NOT EXISTS frames(ts REAL PRIMARY KEY, body TEXT, events TEXT)")
     conn.commit()
     return conn
 
@@ -272,16 +274,8 @@ def _sample_once(conn, prev):
     prev.update(ts=now, net_sent=net.bytes_sent, net_recv=net.bytes_recv,
                 disk_r=dio.read_bytes, disk_w=dio.write_bytes)
 
-    conn.execute(
-        "INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        (now, round(cpu, 1), round(vm.percent, 1), vm.used, round(sm.percent, 1),
-         round(du.percent, 1), round(net_in, 1), round(net_out, 1),
-         round(load1, 2), round(disk_r, 1), round(disk_w, 1)),
-    )
-    conn.execute("DELETE FROM samples WHERE ts < ?", (now - RETENTION,))
-    conn.commit()
-
     snapshot = {
+        "ts": now,
         "time": datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S"),
         "uptime_seconds": int(now - psutil.boot_time()),
         "sysinfo": SYSINFO,
@@ -305,6 +299,24 @@ def _sample_once(conn, prev):
         "docker": _docker(),
         "systemd": _systemd(),
     }
+    states = dict(snapshot["systemd"])
+    if isinstance(snapshot["docker"], list):
+        states.update({"Docker " + c["name"]: c["state"] for c in snapshot["docker"]})
+    old = prev.get("states", states)
+    events = [f"{k} → {states.get(k, '已移除')}" for k in sorted(old.keys() | states.keys())
+              if states.get(k) != old.get(k)]
+    with conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (now, round(cpu, 1), round(vm.percent, 1), vm.used, round(sm.percent, 1),
+             round(du.percent, 1), round(net_in, 1), round(net_out, 1),
+             round(load1, 2), round(disk_r, 1), round(disk_w, 1)),
+        )
+        conn.execute("DELETE FROM samples WHERE ts < ?", (now - RETENTION,))
+        conn.execute("INSERT OR REPLACE INTO frames VALUES (?,?,?)",
+                     (now, json.dumps(snapshot), json.dumps(events)))
+        conn.execute("DELETE FROM frames WHERE ts < ?", (now - RETENTION,))
+    prev["states"] = states
     with _lock:
         _cache.clear()
         _cache.update(snapshot)
@@ -324,11 +336,12 @@ def _collector():
         "disk_w": dio.write_bytes,
     }
     while True:
+        start = time.monotonic()
         try:
             _sample_once(conn, prev)
         except Exception:  # noqa: BLE001 - keep the loop alive
             traceback.print_exc()
-        time.sleep(INTERVAL)
+        time.sleep(max(1, INTERVAL - (time.monotonic() - start)))
 
 
 # ---------------------------------------------------------------- API
@@ -352,8 +365,23 @@ def metrics():
     return data
 
 
+def _frame(ts):
+    conn = _db_conn()
+    try:
+        row = conn.execute("SELECT body FROM frames WHERE ts=? AND ts>=?",
+                           (ts, time.time() - RETENTION)).fetchone()
+        return json.loads(row[0]) if row else None
+    finally:
+        conn.close()
+
+
+@app.get("/frame")
+def frame(ts: float):
+    return _frame(ts) or JSONResponse(status_code=404, content={"error": "没有此时刻的快照"})
+
+
 @app.get("/history")
-def history(window: str = Query("1h")):
+def history(window: str = Query("1h"), after: float = 0):
     secs = WINDOWS.get(window)
     if secs is None:
         return JSONResponse(status_code=400,
@@ -361,9 +389,9 @@ def history(window: str = Query("1h")):
     conn = _db_conn()
     try:
         rows = conn.execute(
-            "SELECT ts, cpu, mem_pct, swap_pct, disk_pct, net_in, net_out, load1, disk_r, disk_w "
-            "FROM samples WHERE ts >= ? ORDER BY ts",
-            (time.time() - secs,),
+            "SELECT ts, cpu, mem_pct, swap_pct, disk_pct, net_in, net_out, load1, disk_r, disk_w, events "
+            "FROM samples LEFT JOIN frames USING(ts) WHERE ts >= ? AND ts > ? ORDER BY ts",
+            (time.time() - secs, after),
         ).fetchall()
         first = conn.execute("SELECT MIN(ts) FROM samples").fetchone()[0]
     finally:
@@ -375,7 +403,8 @@ def history(window: str = Query("1h")):
         "coverage_hours": coverage_hours,
         "points": [
             {"ts": r[0], "cpu": r[1], "mem": r[2], "swap": r[3], "disk": r[4],
-             "net_in": r[5], "net_out": r[6], "load1": r[7], "disk_r": r[8], "disk_w": r[9]}
+             "net_in": r[5], "net_out": r[6], "load1": r[7], "disk_r": r[8], "disk_w": r[9],
+             "events": json.loads(r[10]) if r[10] else None}
             for r in rows
         ],
     }
@@ -465,10 +494,13 @@ def _rate_ok(ip):
         return True, 0
 
 
-def _snapshot_for_ai():
+def _snapshot_for_ai(ts=None):
     """Compact snapshot for the LLM: drop per-core and port-list detail."""
-    with _lock:
-        snap = dict(_cache)
+    if ts is None:
+        with _lock:
+            snap = dict(_cache)
+    else:
+        snap = _frame(ts)
     if not snap:
         return None
     return {
@@ -498,7 +530,7 @@ def _snapshot_for_ai():
         "containers": [
             {"name": c.get("name"), "state": c.get("state"),
              "cpu_pct": c.get("cpu_percent"), "mem_pct": c.get("mem_percent")}
-            for c in (snap.get("docker") or [])
+            for c in (snap["docker"] if isinstance(snap.get("docker"), list) else [])
         ],
         "systemd": snap.get("systemd"),
     }
@@ -552,7 +584,7 @@ def _call_llm(payload_text):
 
 
 @app.get("/analyze")
-def analyze(request: Request):
+def analyze(request: Request, ts: float = None):
     if not AI_API_KEY:
         return JSONResponse(status_code=503, content={"error": "AI 未配置，缺少 MONITOR_AI_KEY"})
     ip = request.headers.get("X-Real-IP") or (request.client.host if request.client else "?")
@@ -563,12 +595,14 @@ def analyze(request: Request):
             content={"error": "请求过于频繁，请稍后再试", "retry_after": retry_after},
             headers={"Retry-After": str(retry_after)},
         )
-    snapshot = _snapshot_for_ai()
+    snapshot = _snapshot_for_ai(ts)
+    if ts is not None and not snapshot:
+        return JSONResponse(status_code=404, content={"error": "没有此时刻的快照"})
     if snapshot is None:
         return JSONResponse(status_code=503, content={"error": "指标预热中，请几秒后再试"})
     payload_text = (
-        "当前监控快照（JSON）：\n"
-        + json.dumps({"snapshot": snapshot, "trend_24h": _trend_24h()},
+        ("请仅解读此历史快照：\n" if ts is not None else "当前监控快照（JSON）：\n")
+        + json.dumps({"snapshot": snapshot, "trend_24h": None if ts is not None else _trend_24h()},
                      ensure_ascii=False, separators=(",", ":"))
     )
     try:
