@@ -12,7 +12,7 @@ header{height:76px;border-bottom:2px solid;gap:20px}
 .brand{font-weight:900;font-size:19px;letter-spacing:-.7px;gap:10px;margin-right:auto}
 .brand b{font-size:1.32em;letter-spacing:-.055em}
 .brand span{border-left:1px solid var(--line);padding-left:12px;margin-left:2px;font:600 14px Arial,sans-serif;letter-spacing:.14em;color:var(--muted)}
-em,.warn,.peak,.live,.event:hover,.more button,.warning,.services:hover,.key:hover,.key:hover small{color:var(--hot)}
+.brand svg,em,.warn,.peak,.live,.event:hover,.more button,.warning,.services:hover,.key:hover,.key:hover small{color:var(--hot)}
 em{font-style:normal}
 .ram{display:grid;place-content:center;background:var(--paper);width:22%;aspect-ratio:1;border-radius:50%}
 .core .ram strong{font-size:clamp(16px,min(3cqw,6cqh),42px);margin:0}
@@ -139,7 +139,7 @@ th{background:#20241e0a}
  header{height:62px;gap:6px}
  .brand{font-size:15px;gap:5px}
  .brand span{margin-left:4px;padding-left:9px;font-size:12px}
- .brand img{width:30px;height:30px}
+ .brand svg{width:30px;height:26px}
  .host{font-size:0;padding:5px}
  .host:after{content:'主机';font-size:12px}
  .serviceNum{display:none}

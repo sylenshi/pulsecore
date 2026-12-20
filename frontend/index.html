@@ -6,17 +6,17 @@
   <title>PulseCore · 服务器监控</title>
   <meta name="description" content="PulseCore 脉核 · 感知机器的每一次心跳。查看服务器实时指标、历史回放和 Pico 的快照解读。">
   <meta name="apple-mobile-web-app-title" content="PulseCore">
-  <link rel="icon" href="favicon.ico?v=4" sizes="16x16 32x32 48x48">
-  <link rel="icon" href="favicon.svg?v=4" type="image/svg+xml" sizes="any">
-  <link id="beacon" rel="icon" href="favicon.png?v=4" type="image/png" sizes="any">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=4">
-  <link rel="stylesheet" href="pulse.css?v=4">
+  <link rel="icon" href="favicon.ico?v=4.1" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="favicon.svg?v=4.1" type="image/svg+xml" sizes="any">
+  <link id="beacon" rel="icon" href="favicon.png?v=4.1" type="image/png" sizes="any">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=4.1">
+  <link rel="stylesheet" href="pulse.css?v=4.1">
 </head>
 <body>
 <div id="app" v-cloak @keydown.esc="escape">
   <header>
     <div class="brand">
-      <img src="favicon.svg?v=4" width="38" height="38" alt="">
+      <svg width="42" height="30" viewBox="0 0 42 32" aria-hidden="true"><path d="M0 17h10l5-12 7 23 6-18 4 7h10" stroke="currentColor" stroke-width="4" fill="none"/></svg>
       <b>Pulse<em>Core</em></b><span>脉核</span>
     </div>
     <button class="host" @click="open('host')" :disabled="!d">{{live?.sysinfo.hostname || '主机信息'}} ↗</button>
@@ -185,10 +185,10 @@
   </dialog>
 </div>
 <script src="lib/vue.global.prod.js"></script>
-<script src="companion.js?v=4"></script>
-<script src="tide.js?v=4"></script>
-<script src="orbit.js?v=4"></script>
-<script src="beacon.js?v=4"></script>
-<script src="pulse.js?v=4"></script>
+<script src="companion.js?v=4.1"></script>
+<script src="tide.js?v=4.1"></script>
+<script src="orbit.js?v=4.1"></script>
+<script src="beacon.js?v=4.1"></script>
+<script src="pulse.js?v=4.1"></script>
 </body>
 </html>

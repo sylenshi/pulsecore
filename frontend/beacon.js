@@ -1,29 +1,12 @@
-// PulseCore's mark uses the same geometry for the installed icon and tab frames.
+// Original PulseCore ECG, with extra stroke weight at tab size.
+// Only the peaks move, keeping the baseline fixed.
 function coreMark(state='normal',power=.55){
-  const [color,light]={
-    normal:['#ff621f','#ffcf80'],warm:['#ffbd09','#fff5a6'],
-    alarm:['#ff2446','#ffa795'],offline:['#88928e','#dae0dc']
-  }[state]
-  const scale=.91+.16*power
+  const color={normal:'#df4309',warm:'#da9100',alarm:'#e20b37',offline:'#7e8682'}[state]
+  const beat=power-.55
   return `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <defs>
-    <radialGradient id="fire" cx=".36" cy=".29" r=".68">
-      <stop stop-color="${light}"/><stop offset=".8" stop-color="${color}"/>
-    </radialGradient>
-    <radialGradient id="glow">
-      <stop stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect width="64" height="64" rx="16" fill="#191e1b"/>
-  <g transform="translate(32 32) rotate(-26)">
-    <circle r="31" fill="url(#glow)" opacity="${.36+.48*power}"/>
-    <g fill="none" stroke="${color}" stroke-linecap="round" transform="scale(${scale})">
-      <path stroke-width="3.5" opacity="${.52+.46*power}" d="M-26 1C-26-16 -4-26 14-20M26-1C26 16 4 26-14 20"/>
-      <path stroke-width="4.5" d="M-18 0C-18-17 18-21 18 0S-18 17-18 0Z"/>
-    </g>
-    <circle r="${7.4+3*power}" fill="url(#fire)"/>
-    <circle cx="22" cy="-14" r="3" fill="${light}"/>
-  </g>
+  <rect width="64" height="64" rx="14" fill="#f6f6ef"/>
+  <path d="M4 34H17L24 ${18-7*beat} 33 ${48+6*beat} 41 ${24-4*beat} 47 34H60"
+        fill="none" stroke="${color}" stroke-width="7" stroke-linejoin="round"/>
 </svg>`
 }
 
@@ -72,7 +55,7 @@ function createBeacon(){
         timer=setTimeout(tick,state==='normal'?400:state==='warm'?190:140)
       }
     }
-    tick().catch(()=>{icon.href='favicon.png?v=4'})
+    tick().catch(()=>{icon.href='favicon.png?v=4.1'})
   }
   reduce.addEventListener('change',start)
   return next=>{if(next!==state){state=next;start()}}
