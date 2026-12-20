@@ -15,6 +15,7 @@ into SQLite for 48 hours. Replay serves up to 6 hours.
 import json
 import os
 import platform
+import re
 import sqlite3
 import subprocess
 import threading
@@ -460,7 +461,7 @@ def history(window: str = Query("30m"), after: float = 0, include_live: bool = F
 # stays GET-only and writes nothing locally.
 
 AI_TIMEOUT = 40            # seconds allowed for the upstream LLM call
-AI_MAX_TOKENS = 1000      # reasoning models spend tokens thinking before answering
+AI_REASONING_EFFORT = "medium"
 
 RATE_PER_IP_HOUR = 20      # max requests per IP in a rolling hour
 RATE_MIN_INTERVAL = 5      # min seconds between requests from the same IP
@@ -490,7 +491,7 @@ AI_API_BASE = os.environ.get("AI_API_BASE", "https://platform.shienhao.cn/v1")
 AI_MODEL = os.environ.get("AI_MODEL", "step-5")
 AI_API_KEY = os.environ.get("MONITOR_AI_KEY", "")
 
-AI_SYSTEM_PROMPT = """你是一名运维助手，负责解读一台个人服务器的实时监控快照，用中文给出简明分析。
+AI_SYSTEM_PROMPT = """你是一名运维助手，负责解读一台个人服务器的实时监控快照，用中文给出简明分析，输出使用 Markdown。
 
 服务器背景：腾讯云服务器（4 核 CPU / 3.6GB 内存 / 40GB 磁盘），Ubuntu 24.04，承载个人站点与应用：
 - nginx：Web 入口（个人主页、监控页，platform 子域反代）
@@ -499,10 +500,32 @@ AI_SYSTEM_PROMPT = """你是一名运维助手，负责解读一台个人服务�
 - octop：自托管 AI 助手（仅本机 8088）
 - monitor-api：本监控后端（仅本机 2028）
 
-回复要求：
-1. 第一句先给总体结论（正常/需关注），再点出异常或值得注意的项；一切正常就直接说明，不要编造问题。
-2. 磁盘约 60%、Swap 少量使用属于这台机器的常态，不要当作告警。
-3. 全文不超过 150 字，纯文本输出，不要使用 markdown 符号、标题或列表。"""
+输出格式（严格遵守，不要输出格式以外的内容）：
+1. 第一行以【正常】【需关注】【异常】三者之一开头，后面紧跟一句总体结论。
+2. 然后依次输出三个二级标题章节，顺序固定。标题行只写标题本身，不要在标题后加冒号或说明文字：
+   - ## 概览：CPU、内存、磁盘、网络和服务的整体情况，一到两句话。
+   - ## 需要关注：偏离常态或值得留意的点，用无序列表，每条一句话，关键数字加粗；没有就只写“暂无异常，各项指标处于常态。”
+   - ## 建议：可执行的下一步，用无序列表；没有就只写“无需处理，保持观察。”
+3. 等级判定：【正常】各项指标处于常态且服务全部运行；【需关注】有偏离常态的迹象但尚未影响服务；【异常】服务停止或失败、资源接近耗尽、出现错误。一切正常就给【正常】，不要为了显得有用而抬高等级或编造问题。
+4. 判定依据：磁盘约 60%、Swap 少量使用属于这台机器的常态，不要当作告警；指标要与 24 小时均值对比，明显偏高才值得指出。
+5. 只使用二级标题、无序列表和加粗三种 Markdown 语法，不要使用表格、代码块、链接或 HTML。
+6. 篇幅：第一行结论不超过 40 字；概览不超过两句；需要关注不超过 3 条，建议不超过 2 条，每条不超过 30 字。"""
+
+# Leading level tag of an answer; brackets, bold markers and colons are tolerated.
+_AI_LEVEL = re.compile(r"^[\s*#]*[【\[]\s*(正常|需关注|异常)\s*[】\]][\s*]*[：:]?[\s*]*")
+AI_LEVELS = {"正常": "normal", "需关注": "watch", "异常": "alert"}
+
+
+def _split_analysis(text):
+    """Split an answer into (markdown, level).
+
+    The prompt asks for a leading level tag. The frontend renders the level as a
+    badge, so the tag is cut from the text. An answer without a readable tag is
+    shown as-is and rated 'watch'."""
+    match = _AI_LEVEL.match(text or "")
+    if not match:
+        return text or "", "watch"
+    return text[match.end():].lstrip(), AI_LEVELS[match.group(1)]
 
 
 def _rate_ok(ip):
@@ -602,8 +625,8 @@ def _trend_24h():
 def _call_llm(payload_text):
     body = {
         "model": AI_MODEL,
-        "temperature": 0.3,
-        "max_tokens": AI_MAX_TOKENS,
+        # No temperature / max_tokens: the reasoning model picks its own budget.
+        "reasoning_effort": AI_REASONING_EFFORT,
         "stream": False,
         "messages": [
             {"role": "system", "content": AI_SYSTEM_PROMPT},
@@ -665,7 +688,8 @@ def analyze(request: Request, ts: float = None):
         return JSONResponse(status_code=502, content={"error": "AI 上游调用失败，请稍后再试"})
     if not text:
         return JSONResponse(status_code=502, content={"error": "AI 未返回解读内容，请稍后再试"})
-    return {"analysis": text}
+    markdown, level = _split_analysis(text)
+    return {"analysis": markdown, "level": level}
 
 
 @app.get("/health")

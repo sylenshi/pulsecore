@@ -6,11 +6,11 @@
   <title>PulseCore · 服务器监控</title>
   <meta name="description" content="PulseCore 脉核 · 感知机器的每一次心跳。查看服务器实时指标、历史回放和 Pico 的快照解读。">
   <meta name="apple-mobile-web-app-title" content="PulseCore">
-  <link rel="icon" href="favicon.ico?v=4.1" sizes="16x16 32x32 48x48">
-  <link rel="icon" href="favicon.svg?v=4.1" type="image/svg+xml" sizes="any">
-  <link id="beacon" rel="icon" href="favicon.png?v=4.1" type="image/png" sizes="any">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=4.1">
-  <link rel="stylesheet" href="pulse.css?v=4.1">
+  <link rel="icon" href="favicon.ico?v=4.3" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="favicon.svg?v=4.3" type="image/svg+xml" sizes="any">
+  <link id="beacon" rel="icon" href="favicon.png?v=4.3" type="image/png" sizes="any">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=4.3">
+  <link rel="stylesheet" href="pulse.css?v=4.3">
 </head>
 <body>
 <div id="app" v-cloak @keydown.esc="escape">
@@ -156,9 +156,9 @@
   </button>
   <span class="sr" role="status">{{cycling?'正在轮播':'轮播已暂停'}}</span>
   <footer>感知机器的每一次心跳。 <span>采样 {{interval}} 秒 · 回放间隔 {{resolution}} 分钟</span></footer>
-  <dialog :class="{brief:modal==='ai',scanning:busy}" ref="dialog" @click.self="dialog.close()" aria-labelledby="modalTitle">
+  <dialog :class="{brief:modal==='ai',scanning:busy}" :data-level="modal==='ai'&&!busy?level:null" ref="dialog" @click.self="dialog.close()" aria-labelledby="modalTitle">
     <article>
-      <div class="itop"><pulse-unit v-if="modal==='ai'"></pulse-unit><h2 id="modalTitle">{{title}}</h2><button @click="dialog.close()">关闭 ×</button></div>
+      <div class="itop"><pulse-unit v-if="modal==='ai'" :class="{friendly:level==='normal'}" :data-pose="level==='alert'?'alert':null"></pulse-unit><h2 id="modalTitle">{{title}}</h2><button @click="dialog.close()">关闭 ×</button></div>
       <small>{{modal==='events'?'最近 '+windows[range]:modal==='ai'?aiTime:date(point.ts)}}</small>
       <section v-if="modal==='ai'" class="report" role="status">
         <div v-if="busy" class="scan" aria-hidden="true">
@@ -167,7 +167,8 @@
             <b>{{item.amount}}%</b>
           </div>
         </div>
-        <p>{{answer}}</p>
+        <p v-if="busy">{{answer}}</p>
+        <ai-report v-else :text="answer" :level="level"></ai-report>
       </section>
       <section v-else-if="modal==='events'">
         <button class="event" v-for="e in events.slice().reverse()" @click="jump(e)">
@@ -185,10 +186,10 @@
   </dialog>
 </div>
 <script src="lib/vue.global.prod.js"></script>
-<script src="companion.js?v=4.1"></script>
-<script src="tide.js?v=4.1"></script>
-<script src="orbit.js?v=4.1"></script>
-<script src="beacon.js?v=4.1"></script>
-<script src="pulse.js?v=4.1"></script>
+<script src="companion.js?v=4.3"></script>
+<script src="tide.js?v=4.3"></script>
+<script src="orbit.js?v=4.3"></script>
+<script src="beacon.js?v=4.3"></script>
+<script src="pulse.js?v=4.3"></script>
 </body>
 </html>

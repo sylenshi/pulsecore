@@ -1,9 +1,17 @@
 // Offline browser regression. Requires playwright-core and Edge (or set
-// PULSE_BROWSER=chrome). Run with node test-pulse.cjs from the repo root.
+// PULSE_BROWSER=chrome, or PULSE_EXECUTABLE to a Chromium binary). Run with
+// node test-pulse.cjs from the repo root.
 const assert=require('node:assert/strict')
 const {chromium}=require('playwright-core')
 const path=require('node:path')
 const ts=Math.floor(Date.now()/1000)
+// Answers in request order: a plain one without level, a structured one that
+// smuggles in markup, and an alert.
+const answers=[
+  {analysis:'Fixture response'},
+  {level:'watch',analysis:'内存偏高。\n\n## 概览\nCPU 平稳，**内存 73%** 高于均值。\n\n## 需要关注\n- 内存 **73%**\n- <img src=x onerror=alert(1)>\n\n## 建议\n无需处理。'},
+  {level:'alert',analysis:'服务异常。\n\n## 概览\ncache 已停止。\n\n## 需要关注\n- cache 未运行\n\n## 建议\n- 重启 cache'},
+]
 const points=[18,24,78,32,15].map((cpu,i)=>({
   ts:ts-(4-i)*60,cpu,mem:35,disk:68,load1:.22,swap:0,
   disk_r:40,disk_w:100,net_in:2048,net_out:1024,events:[],
@@ -32,7 +40,7 @@ async function test(browser,width,reduced){
     if(pathname==='/api/frame')return route.fulfill({json:{...frame(+searchParams.get('ts')),systemd:{api:'active'}}})
     if(pathname==='/api/analyze'){
       analyses.push(searchParams.get('ts'))
-      return route.fulfill({json:{analysis:'Fixture response'}})
+      return route.fulfill({json:answers[analyses.length-1]})
     }
     const file=pathname==='/'?'index.html':pathname.slice(1)
     return route.fulfill({path:path.join(__dirname,'frontend',file)})
@@ -92,10 +100,27 @@ async function test(browser,width,reduced){
     await check('alarm')
     assert.equal(await find('.timeline').getAttribute('aria-valuenow'),'1')
   }
-  await find('.pilot').press('Enter')
-  await find('.report').getByText('Fixture response').waitFor()
+  const ask=async()=>{await find('.pilot[aria-disabled=false]').waitFor();await find('.pilot').press('Enter')}
+  const report=()=>find('.report').innerText()
+  await ask()
+  await find('.report .level').waitFor()
+  assert.match(await report(),/需关注\s+Fixture response/) // No level in the answer means "watch".
   assert.equal(await find('#modalTitle').innerText(),'Pico · 快照解读')
   assert.deepEqual(analyses,[String(ts-180)])
+  await find('dialog button').click()
+  await ask()
+  await find('.report .md li').nth(1).waitFor()
+  assert.deepEqual(await find('.report .md h3').allInnerTexts(),['概览','需要关注','建议'])
+  assert.equal(await find('.report strong').count(),2)
+  assert.ok((await report()).includes('<img src=x onerror=alert(1)>')) // Markup stays literal text.
+  assert.equal(await find('.report img').count(),0)
+  assert.equal(/\*\*|##/.test(await report()),false)
+  await find('dialog button').click()
+  await ask()
+  await find('.brief[data-level=alert] .level[data-level=alert]').waitFor()
+  assert.equal(await find('.report .level').innerText(),'异常')
+  assert.equal(await find('.brief .unit[data-pose=alert]').count(),1)
+  assert.deepEqual(analyses,[String(ts-180),String(ts-180),String(ts-180)])
   await find('dialog button').click()
   await find('.live').click()
   await find('nav button').last().click()
@@ -107,7 +132,8 @@ async function test(browser,width,reduced){
   console.log('PASS',width,reduced?'reduced':'normal')
 }
 ;(async()=>{
-  const browser=await chromium.launch({channel:process.env.PULSE_BROWSER||'msedge'})
+  const browser=await chromium.launch(process.env.PULSE_EXECUTABLE?
+    {executablePath:process.env.PULSE_EXECUTABLE}:{channel:process.env.PULSE_BROWSER||'msedge'})
   try{
     await test(browser,390,false)
     await test(browser,1370,true)

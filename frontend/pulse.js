@@ -62,10 +62,56 @@ function changeList(list){
   return result
 }
 
-createApp({components:{PulseUnit},setup(){
+// The model answers in a small Markdown subset. Every node is built from text,
+// so links or HTML outside the subset stay literal instead of becoming markup.
+const levels={normal:'正常',watch:'需关注',alert:'异常'}
+function inline(text){
+  const nodes=[],re=/\*\*(.+?)\*\*|`([^`]+)`/g
+  let last=0,m
+  while((m=re.exec(text))){
+    if(m.index>last)nodes.push(text.slice(last,m.index))
+    nodes.push(m[1]===undefined?Vue.h('code',m[2]):Vue.h('strong',m[1]))
+    last=re.lastIndex
+  }
+  return nodes.concat(text.slice(last))
+}
+function reportBlocks(text){
+  const blocks=[]
+  let list
+  for(const raw of String(text||'').split('\n')){
+    const line=raw.trim()
+    if(!line){list=null;continue}
+    const heading=/^#{1,6}\s+(.+)/.exec(line),item=/^[-*•]\s+(.+)/.exec(line)
+    if(heading){
+      blocks.push({tag:'h3',text:heading[1].split(/[：:]/)[0].trim()});list=null
+    }else if(item){
+      if(!list)list={tag:'ul',items:[]},blocks.push(list)
+      list.items.push(item[1])
+    }else if(list||blocks.at(-1)?.tag!=='p'){
+      blocks.push({tag:'p',text:line});list=null
+    }else{
+      const p=blocks.at(-1),space=/[A-Za-z0-9]$/.test(p.text)&&/^[A-Za-z0-9]/.test(line)
+      p.text+=space?' '+line:line
+    }
+  }
+  return blocks
+}
+const AiReport={
+  props:{text:String,level:String},
+  setup(props){return()=>{
+    const blocks=reportBlocks(props.text),lead=blocks[0]?.tag==='p'?blocks.shift():null,verdict=[]
+    if(levels[props.level])verdict.push(Vue.h('span',{class:'level','data-level':props.level},levels[props.level]))
+    if(lead)verdict.push(Vue.h('p',{class:'conclusion'},inline(lead.text)))
+    return [Vue.h('div',{class:'verdict','data-level':props.level},verdict),
+      Vue.h('div',{class:'md'},blocks.map((b,i)=>Vue.h(b.tag,{style:'--i:'+i},
+        b.items?b.items.map(item=>Vue.h('li',inline(item))):inline(b.text))))]
+  }}
+}
+
+createApp({components:{PulseUnit,AiReport},setup(){
   const live=shallowRef(null),points=shallowRef([]),selected=shallowRef(null),frame=shallowRef(null)
   const mode=ref(''),hover=ref(''),track=ref('cpu'),range=ref('30m'),resolution=ref(1)
-  const shape=ref(),dialog=ref(),modal=ref(''),answer=ref(''),aiTime=ref(''),busy=ref(false)
+  const shape=ref(),dialog=ref(),modal=ref(''),answer=ref(''),aiTime=ref(''),busy=ref(false),level=ref('')
   const scan=ref([])
   const reduce=matchMedia('(prefers-reduced-motion: reduce)')
   const playing=ref(false),water=ref(),pilot=ref(),cue=ref({id:0})
@@ -291,10 +337,13 @@ createApp({components:{PulseUnit},setup(){
   async function analyze(){
     if(!d.value||busy.value)return
     scan.value=['cpu','mem','disk'].map(key=>({key,amount:point.value[key]}))
-    aiTime.value=d.value.time;answer.value='Pico 正在解读这次采样…';busy.value=true
+    aiTime.value=d.value.time;answer.value='Pico 正在解读这次采样…';level.value='';busy.value=true
     open('ai')
-    try{answer.value=(await api('analyze'+(selected.value?'?ts='+point.value.ts:''))).analysis}
-    catch(e){answer.value=e.message}
+    try{
+      const r=await api('analyze'+(selected.value?'?ts='+point.value.ts:''))
+      answer.value=r.analysis;level.value=r.level||'watch'
+    }
+    catch(e){answer.value=e.message;level.value='error'}
     finally{busy.value=false}
   }
 
@@ -340,7 +389,7 @@ createApp({components:{PulseUnit},setup(){
       cores:cores.value,services:services.value
     }))
   })
-  return {shape,mode,hover,track,windows,range,resolution,water,pilot,pet,cue,period,playing,scan,dialog,modal,answer,aiTime,busy,loading,error,frameMsg,
+  return {shape,mode,hover,track,windows,range,resolution,water,pilot,pet,cue,period,playing,scan,dialog,modal,answer,aiTime,busy,level,loading,error,frameMsg,
     names,heads,overview,tracks,live,selected,point,points,d,index,status,warning,uptime,failed,services,
     serviceText,cores,interval,scenes,lead,cycling,toggleCycle,hold,summary,rows,moreLabel,title,table,events,markers,peak,curve,mini,tick,pos,shortDate,
     date,bytes,value,focus,change,choose,step,play,goLive,refresh:()=>refresh(),drag,move,tilt,relax,escape,open,jump,analyze,nodeStyle}

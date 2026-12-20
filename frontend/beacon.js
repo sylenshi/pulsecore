@@ -55,7 +55,7 @@ function createBeacon(){
         timer=setTimeout(tick,state==='normal'?400:state==='warm'?190:140)
       }
     }
-    tick().catch(()=>{icon.href='favicon.png?v=4.1'})
+    tick().catch(()=>{icon.href='favicon.png?v=4.3'})
   }
   reduce.addEventListener('change',start)
   return next=>{if(next!==state){state=next;start()}}

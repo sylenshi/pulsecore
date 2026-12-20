@@ -1,7 +1,7 @@
 """Run from the project root with python -m unittest backend.test_replay."""
 import unittest
 
-from backend.main import WINDOWS, _replay_points
+from backend.main import WINDOWS, _replay_points, _split_analysis
 
 
 def sample(minute, cpu=1, received=50, events="[]"):
@@ -37,3 +37,17 @@ class ReplayTests(unittest.TestCase):
         self.assertTrue(by_minute[18]["gap"])
         self.assertEqual(len(points), len(by_minute))
         self.assertEqual(_replay_points([], 300), [])
+
+
+class AnalysisTests(unittest.TestCase):
+    def test_level_tag_is_cut_from_the_answer(self):
+        for word, level in (("正常", "normal"), ("需关注", "watch"), ("异常", "alert")):
+            for tag in (f"【{word}】", f"[{word}]: ", f"**【{word}】**："):
+                with self.subTest(tag=tag):
+                    self.assertEqual(_split_analysis(tag + " 总体结论。\n\n## 概览\n一切平稳。"),
+                                     ("总体结论。\n\n## 概览\n一切平稳。", level))
+
+    def test_answer_without_readable_level_keeps_its_text(self):
+        for text in ("总体正常。\n\n## 概览\n一切平稳。", "Fixture response", "", None):
+            with self.subTest(text=text):
+                self.assertEqual(_split_analysis(text), (text or "", "watch"))
