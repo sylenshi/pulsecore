@@ -10,8 +10,9 @@ button:focus-visible,select:focus-visible,.timeline:focus-visible{outline:2px so
 button:hover:not(:disabled),select:hover{background:#2325190c}
 header{height:76px;border-bottom:2px solid;gap:20px}
 .brand{font-weight:900;font-size:19px;letter-spacing:-.7px;gap:10px;margin-right:auto}
-.brand span{margin-left:8px}
-.brand svg,em,.warn,.peak,.live,.event:hover,.more button,.warning,.services:hover,.key:hover,.key:hover small{color:var(--hot)}
+.brand b{font-size:1.32em;letter-spacing:-.055em}
+.brand span{border-left:1px solid var(--line);padding-left:12px;margin-left:2px;font:600 14px Arial,sans-serif;letter-spacing:.14em;color:var(--muted)}
+em,.warn,.peak,.live,.event:hover,.more button,.warning,.services:hover,.key:hover,.key:hover small{color:var(--hot)}
 em{font-style:normal}
 .ram{display:grid;place-content:center;background:var(--paper);width:22%;aspect-ratio:1;border-radius:50%}
 .core .ram strong{font-size:clamp(16px,min(3cqw,6cqh),42px);margin:0}
@@ -137,8 +138,8 @@ th{background:#20241e0a}
 @container(max-width:700px){
  header{height:62px;gap:6px}
  .brand{font-size:15px;gap:5px}
- .brand span{margin-left:4px}
- .brand svg{width:30px}
+ .brand span{margin-left:4px;padding-left:9px;font-size:12px}
+ .brand img{width:30px;height:30px}
  .host{font-size:0;padding:5px}
  .host:after{content:'主机';font-size:12px}
  .serviceNum{display:none}
@@ -202,7 +203,7 @@ th{background:#20241e0a}
 @container(max-width:395px){
  .strip .live{padding:4px 2px;font-size:11px}
  .strip{font-size:11px}
- footer{font-size:10px;letter-spacing:0}
+ footer{font-size:10px;letter-spacing:0;flex-wrap:wrap;gap:5px}
  nav{gap:0}
  nav button{padding:6px 5px}
  .core .ram strong{font-size:15px}

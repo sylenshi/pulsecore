@@ -3,16 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>PULSE · SHIENHAO 服务器监控</title>
-  <link rel="icon" href="favicon.png">
-  <link rel="stylesheet" href="pulse.css?v=3.1">
+  <title>PulseCore · 服务器监控</title>
+  <meta name="description" content="PulseCore 脉核 · 感知机器的每一次心跳。查看服务器实时指标、历史回放和 Pico 的快照解读。">
+  <meta name="apple-mobile-web-app-title" content="PulseCore">
+  <link rel="icon" href="favicon.ico?v=4" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="favicon.svg?v=4" type="image/svg+xml" sizes="any">
+  <link id="beacon" rel="icon" href="favicon.png?v=4" type="image/png" sizes="any">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=4">
+  <link rel="stylesheet" href="pulse.css?v=4">
 </head>
 <body>
 <div id="app" v-cloak @keydown.esc="escape">
   <header>
     <div class="brand">
-      <svg width="42" height="30" viewBox="0 0 42 32" aria-hidden="true"><path d="M0 17h10l5-12 7 23 6-18 4 7h10" stroke="currentColor" stroke-width="4" fill="none"/></svg>
-      SHIENHAO <span>PULSE<em>.</em></span>
+      <img src="favicon.svg?v=4" width="38" height="38" alt="">
+      <b>Pulse<em>Core</em></b><span>脉核</span>
     </div>
     <button class="host" @click="open('host')" :disabled="!d">{{live?.sysinfo.hostname || '主机信息'}} ↗</button>
   </header>
@@ -143,14 +148,14 @@
       <button class="eventBtn" @click="open('events')">变化记录 · {{events.length}} ↗</button>
     </div>
   </section>
-  <button class="pilot" ref="pilot" aria-label="赛博管家，解读当前快照" @click="analyze" :aria-disabled="!d || busy"
+  <button class="pilot" ref="pilot" aria-label="赛博管家 Pico，解读当前快照" @click="analyze" :aria-disabled="!d || busy"
           @pointerenter="pet.hover=true" @pointerleave="pet.hover=false" @focus="pet.focus=true" @blur="pet.focus=false">
     <pulse-unit></pulse-unit>
-    <span class="caption">{{busy?'扫描中':!d?'等待读取':failed?'服务异常':'AI 解读 ↗'}}</span>
+    <span class="caption">Pico · {{busy?'扫描中':!d?'等待读取':failed?'服务异常':'AI 解读 ↗'}}</span>
     <span class="observation">{{peak?.ts===point.ts?'峰值':point.events?.length?'服务变化':shortDate(point.ts)}}</span>
   </button>
   <span class="sr" role="status">{{cycling?'正在轮播':'轮播已暂停'}}</span>
-  <footer>SHIENHAO.CN <span>采样 {{interval}} 秒 · 回放间隔 {{resolution}} 分钟</span></footer>
+  <footer>感知机器的每一次心跳。 <span>采样 {{interval}} 秒 · 回放间隔 {{resolution}} 分钟</span></footer>
   <dialog :class="{brief:modal==='ai',scanning:busy}" ref="dialog" @click.self="dialog.close()" aria-labelledby="modalTitle">
     <article>
       <div class="itop"><pulse-unit v-if="modal==='ai'"></pulse-unit><h2 id="modalTitle">{{title}}</h2><button @click="dialog.close()">关闭 ×</button></div>
@@ -180,9 +185,10 @@
   </dialog>
 </div>
 <script src="lib/vue.global.prod.js"></script>
-<script src="companion.js?v=3.1"></script>
-<script src="tide.js?v=3.1"></script>
-<script src="orbit.js?v=3.1"></script>
-<script src="pulse.js?v=3.1"></script>
+<script src="companion.js?v=4"></script>
+<script src="tide.js?v=4"></script>
+<script src="orbit.js?v=4"></script>
+<script src="beacon.js?v=4"></script>
+<script src="pulse.js?v=4"></script>
 </body>
 </html>

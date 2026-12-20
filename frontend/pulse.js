@@ -13,7 +13,7 @@ const tracks={
 }
 const windows={'30m':'30 分钟','2h':'2 小时','6h':'6 小时'}
 const overview=['cpu','mem','disk','net']
-const modals={host:'主机信息',cpu:'负载与处理器',mem:'内存占用前 10 项',disk:'磁盘详情',net:'端口监听',service:'Docker 容器',events:'变化记录',ai:'PULSE · 快照解读'}
+const modals={host:'主机信息',cpu:'负载与处理器',mem:'内存占用前 10 项',disk:'磁盘详情',net:'端口监听',service:'Docker 容器',events:'变化记录',ai:'Pico · 快照解读'}
 const date=t=>t?new Date(t*1000+28800000).toISOString().slice(5,19).replace('T',' '):'—'
 function bytes(n){
   if(n==null)return '—'
@@ -81,8 +81,10 @@ createApp({components:{PulseUnit},setup(){
   const status=computed(()=>{
     if(error.value)return '连接异常'
     if(!live.value)return '正在连接'
-    if(now.value-live.value.ts*1000>Math.max(90,interval.value*2)*1000)return '采样延迟'
-    return failed.value?'服务异常':'实时在线'
+    const state=coreState(live.value,false,now.value)
+    if(state==='offline')return '采样延迟'
+    if(failed.value)return '服务异常'
+    return state==='alarm'?'资源使用率过高':state==='warm'?'负载较高':'实时在线'
   })
   const warning=computed(()=>status.value!=='实时在线')
   const uptime=computed(()=>{
@@ -289,7 +291,7 @@ createApp({components:{PulseUnit},setup(){
   async function analyze(){
     if(!d.value||busy.value)return
     scan.value=['cpu','mem','disk'].map(key=>({key,amount:point.value[key]}))
-    aiTime.value=d.value.time;answer.value='正在解读这次采样…';busy.value=true
+    aiTime.value=d.value.time;answer.value='Pico 正在解读这次采样…';busy.value=true
     open('ai')
     try{answer.value=(await api('analyze'+(selected.value?'?ts='+point.value.ts:''))).analysis}
     catch(e){answer.value=e.message}
@@ -298,12 +300,26 @@ createApp({components:{PulseUnit},setup(){
 
   const nodeStyle=(i,count)=>pulseNode(mode.value,i,count)
   onMounted(()=>{
-    let poll
+    let poll,revision=0
+    const beacon=createBeacon()
+    watch([live,error,now],()=>{
+      if(!document.hidden)beacon(coreState(live.value,error.value,now.value))
+    },{immediate:true})
     async function sync(){
+      const run=++revision
       clearTimeout(poll)
-      if(document.hidden)return
+      // Hidden tabs need only the latest metrics. Never overwrite the replay cursor.
+      if(document.hidden){
+        let snap
+        try{snap=await api('metrics')}catch{}
+        if(run!==revision)return
+        beacon(coreState(snap,!snap,Date.now()))
+        poll=setTimeout(sync,snap?interval.value*1000:15000)
+        return
+      }
       now.value=Date.now()
       if(!loading.value)await refresh()
+      if(run!==revision)return
       if(auto&&!cycling.value)updateClock()
       clearTimeout(poll)
       if(!document.hidden)poll=setTimeout(sync,error.value?10000:interval.value*1000)
@@ -312,8 +328,8 @@ createApp({components:{PulseUnit},setup(){
     watch(()=>!!live.value,updateClock)
     document.addEventListener('visibilitychange',()=>{
       updateClock()
-      if(!document.hidden)sync()
-      else{clearTimeout(poll);stop()}
+      if(document.hidden)stop()
+      sync()
     })
     const tide=createTide(water.value)
     const companion=createCompanion(pilot.value,pet)

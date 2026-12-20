@@ -22,12 +22,14 @@ async function test(browser,width,reduced){
   const page=await browser.newPage({viewport:{width,height:820},hasTouch:width<400,
     reducedMotion:reduced?'reduce':'no-preference'})
   const errors=[],analyses=[]
+  let usage=80
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(6000)
   await page.route('**/*',route=>{
     const {pathname,searchParams}=new URL(route.request().url())
     if(pathname==='/api/history')return route.fulfill({json:{points,live:frame(ts),step_seconds:60}})
-    if(pathname==='/api/frame')return route.fulfill({json:frame(+searchParams.get('ts'))})
+    if(pathname==='/api/metrics')return route.fulfill({json:{...frame(ts),systemd:{api:'active'},cpu:{percent:usage}}})
+    if(pathname==='/api/frame')return route.fulfill({json:{...frame(+searchParams.get('ts')),systemd:{api:'active'}}})
     if(pathname==='/api/analyze'){
       analyses.push(searchParams.get('ts'))
       return route.fulfill({json:{analysis:'Fixture response'}})
@@ -41,6 +43,12 @@ async function test(browser,width,reduced){
   const isCycling=async()=>!!await find('.stage.cycling').count()
   await page.goto('http://localhost/')
   await find('.pilot[data-pose=alert]').waitFor()
+  assert.equal(await page.title(),'PulseCore · 服务器监控')
+  const check=state=>page.waitForFunction(s=>document.querySelector('#beacon').dataset.state===s,state)
+  await check('alarm')
+  const initial=await find('#beacon').getAttribute('href')
+  assert.ok(initial.startsWith('data:image/png'))
+  if(!reduced)await page.waitForFunction(url=>document.querySelector('#beacon').href!==url,initial)
   assert.equal(await isCycling(),!reduced)
   assert.equal(await active(),'脉搏')
   if(!reduced){
@@ -65,8 +73,28 @@ async function test(browser,width,reduced){
   assert.equal(await find('.timeline').getAttribute('aria-valuenow'),'1')
   assert.deepEqual(analyses,[])
   await find('.pilot[aria-disabled=false]').waitFor()
+  await check('alarm') // Healthy historical frame must not clear the live alarm.
+  if(reduced){
+    assert.equal(await find('#beacon').getAttribute('href'),initial)
+    const visibility=hidden=>page.evaluate(hidden=>{
+      Object.defineProperty(document,'hidden',{configurable:true,value:hidden})
+      document.dispatchEvent(new Event('visibilitychange'))
+    },hidden)
+    for(const [value,state] of [[80,'warm'],[95,'alarm'],[20,'normal']]){
+      usage=value
+      await visibility(true)
+      await check(state)
+    }
+    await page.route('**/api/metrics',r=>r.abort())
+    await visibility(true)
+    await check('offline')
+    await visibility(false)
+    await check('alarm')
+    assert.equal(await find('.timeline').getAttribute('aria-valuenow'),'1')
+  }
   await find('.pilot').press('Enter')
   await find('.report').getByText('Fixture response').waitFor()
+  assert.equal(await find('#modalTitle').innerText(),'Pico · 快照解读')
   assert.deepEqual(analyses,[String(ts-180)])
   await find('dialog button').click()
   await find('.live').click()
