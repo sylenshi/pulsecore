@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>PULSE · SHIENHAO 服务器监控</title>
   <link rel="icon" href="favicon.png">
-  <link rel="stylesheet" href="pulse.css?v=2.2">
+  <link rel="stylesheet" href="pulse.css?v=3.0">
 </head>
 <body>
 <div id="app" v-cloak @keydown.esc="escape">
@@ -15,39 +15,25 @@
       SHIENHAO <span>PULSE<em>.</em></span>
     </div>
     <button class="host" @click="open('host')" :disabled="!d">{{live?.sysinfo.hostname || '主机信息'}} ↗</button>
-    <button class="cycle" :aria-pressed="cycling" @click="toggleCycle">{{cycling?'Ⅱ 停止轮播':'▷ 自动轮播'}}</button>
   </header>
   <div class="strip">
     <span :class="{warn:selected||warning}"><i></i>{{selected?'历史回看':status}}</span>
     <time>{{date(point.ts)}}<span class="zone">　UTC+8</span></time>
-    <button v-if="selected||mode||cycling" class="live" @click="goLive">↺ 回到实时</button>
+    <button v-if="selected" class="live" @click="goLive">↺ 回到实时</button>
     <span class="uptime" v-else-if="d">运行 {{uptime}}</span>
-    <button class="motion" :aria-label="paused?'播放粒子动画':'暂停粒子动画'" @click="toggleMotion">{{paused?'▶':'Ⅱ'}}</button>
   </div>
   <p class="warning" role="status" v-if="error">{{error}}　<button @click="refresh()">重试</button></p>
-  <main class="stage" :class="{inside:mode,paused}">
-    <button class="ai" aria-label="服务器精灵 · AI 解读" title="点击解读当前快照" @click="analyze" :disabled="!d || busy">
-      <svg viewBox="0 0 60 60" aria-hidden="true">
-        <ellipse cx="30" cy="55" rx="12" ry="2" opacity=".13"/>
-        <g class="bot" stroke="#20231f" stroke-width="2.3" stroke-linejoin="round">
-          <path d="M30 17V8" stroke-linecap="round"/><circle cx="30" cy="6" r="3.5" fill="#ff6826"/>
-          <path d="M12 28Q2 24 5 38L14 36M48 28Q58 24 55 38L46 36" fill="#ff7535"/>
-          <rect x="10" y="14" width="40" height="32" rx="12" fill="#ff783c"/>
-          <rect x="14" y="19" width="32" height="19" rx="8" fill="#20231f"/>
-          <path class="eyes" d="M24 26v5m12-5v5" stroke="#fffce9" stroke-width="4" stroke-linecap="round"/>
-          <path d="M24 42h12" stroke-linecap="round"/>
-        </g>
-      </svg>
-      <span><b>AI 解读 ↗</b><small :key="tip">{{tip}}</small></span>
-    </button>
-    <div class="scene">
+  <div class="deck">
+  <main class="stage" :class="{inside:mode,cycling}">
+    <canvas ref="water" class="water" aria-hidden="true"></canvas>
+    <div class="scene" @click.self="toggleCycle">
       <canvas ref="shape" aria-hidden="true"></canvas>
-      <button class="orb" @click="advance" :aria-label="'切换到'+scenes[nextScene]"
+      <button class="orb" @click="toggleCycle" :aria-label="scenes[mode]+(cycling?'，暂停轮播':'，继续轮播')"
+              :aria-pressed="!cycling"
               @pointermove="tilt" @pointerleave="relax">
         <transition name="fade" mode="out-in">
           <div class="core" :key="mode">
-            <span class="tap" v-if="!mode"><span class="beacon"></span>点击切换 <b>→</b></span>
-            <template v-else-if="mode==='disk'">
+            <template v-if="mode==='disk'">
               <small>磁盘使用率</small>
               <strong>{{value('disk',point)}}</strong>
               <small v-if="d">{{bytes(d.disk.used)}} / {{bytes(d.disk.total)}}</small>
@@ -65,12 +51,15 @@
                 <b :class="{warn:state!=null&&state!=='active'}">{{name}}</b>
               </div>
             </template>
-            <template v-else>
+            <template v-else-if="mode==='net'">
               <div class="flow in">接收 →　{{value('net_in',point)}}</div>
               <div class="flow out">{{value('net_out',point)}}　← 发送</div>
             </template>
           </div>
         </transition>
+        <span class="cue" :key="cue.id" v-if="cue.id" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path :d="cue.run?'M7 4L20 12L7 20Z':'M6 5H10V19H6Z M14 5H18V19H14Z'"/></svg>
+        </span>
       </button>
     </div>
     <transition name="fade">
@@ -86,13 +75,14 @@
         </button>
       </div>
     </transition>
-    <nav aria-label="脉搏轮播">
+    <nav aria-label="脉搏轮播" :style="{'--period':period+'ms'}">
       <button v-for="(label,k) in scenes" :key="k" :aria-pressed="mode===k" @click="focus(k)"
               :class="{warn:k==='service'&&failed}">
         {{label}}<span v-if="k==='service'" class="serviceNum"> {{serviceText}}</span>
       </button>
     </nav>
-    <div class="shelf"><div class="inner">
+  </main>
+  <aside class="shelf" :class="{inside:mode}"><div class="inner">
     <transition name="panel">
       <section class="details" v-if="mode" :key="mode">
         <div class="lead">
@@ -118,11 +108,11 @@
         </div>
       </section>
     </transition>
-    </div></div>
-  </main>
+  </div></aside>
+  </div>
   <section class="tape">
     <div class="tools">
-      <select @change="cycling=false" v-model="track" aria-label="时间轴指标">
+      <select @change="hold" v-model="track" aria-label="时间轴指标">
         <option v-for="(r,k) in tracks" :key="k" :value="k">{{r.label}}</option>
       </select>
       <span class="reading">{{value(track,point)}}</span>
@@ -153,12 +143,27 @@
       <button class="eventBtn" @click="open('events')">变化记录 · {{events.length}} ↗</button>
     </div>
   </section>
+  <button class="pilot" ref="pilot" aria-label="赛博管家，解读当前快照" @click="analyze" :aria-disabled="!d || busy"
+          @pointerenter="pet.hover=true" @pointerleave="pet.hover=false" @focus="pet.focus=true" @blur="pet.focus=false">
+    <pulse-unit></pulse-unit>
+    <span class="caption">{{busy?'扫描中':!d?'等待读取':failed?'服务异常':'AI 解读 ↗'}}</span>
+    <span class="observation">{{peak?.ts===point.ts?'峰值':point.events?.length?'服务变化':shortDate(point.ts)}}</span>
+  </button>
+  <span class="sr" role="status">{{cycling?'正在轮播':'轮播已暂停'}}</span>
   <footer>SHIENHAO.CN <span>采样 {{interval}} 秒 · 回放间隔 {{resolution}} 分钟</span></footer>
-  <dialog ref="dialog" @click.self="dialog.close()" aria-labelledby="modalTitle">
+  <dialog :class="{brief:modal==='ai',scanning:busy}" ref="dialog" @click.self="dialog.close()" aria-labelledby="modalTitle">
     <article>
-      <div class="itop"><h2 id="modalTitle">{{title}}</h2><button @click="dialog.close()">关闭 ×</button></div>
+      <div class="itop"><pulse-unit v-if="modal==='ai'"></pulse-unit><h2 id="modalTitle">{{title}}</h2><button @click="dialog.close()">关闭 ×</button></div>
       <small>{{modal==='events'?'最近 '+windows[range]:modal==='ai'?aiTime:date(point.ts)}}</small>
-      <p role="status" v-if="modal==='ai'">{{answer}}</p>
+      <section v-if="modal==='ai'" class="report" role="status">
+        <div v-if="busy" class="scan" aria-hidden="true">
+          <div v-for="item in scan" :key="item.key">
+            <b>{{names[item.key]}}</b><span><span :style="{width:item.amount+'%'}"></span></span>
+            <b>{{item.amount}}%</b>
+          </div>
+        </div>
+        <p>{{answer}}</p>
+      </section>
       <section v-else-if="modal==='events'">
         <button class="event" v-for="e in events.slice().reverse()" @click="jump(e)">
           <time>{{date(e.p.ts)}}</time> {{e.text}} ↗
@@ -175,7 +180,9 @@
   </dialog>
 </div>
 <script src="lib/vue.global.prod.js"></script>
-<script src="orbit.js?v=2.2"></script>
-<script src="pulse.js?v=2.2"></script>
+<script src="companion.js?v=3.0"></script>
+<script src="tide.js?v=3.0"></script>
+<script src="orbit.js?v=3.0"></script>
+<script src="pulse.js?v=3.0"></script>
 </body>
 </html>

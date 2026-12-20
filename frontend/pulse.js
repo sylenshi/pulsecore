@@ -13,7 +13,7 @@ const tracks={
 }
 const windows={'30m':'30 分钟','2h':'2 小时','6h':'6 小时'}
 const overview=['cpu','mem','disk','net']
-const modals={host:'主机信息',cpu:'负载与处理器',mem:'内存占用前 10 项',disk:'磁盘详情',net:'端口监听',service:'Docker 容器',events:'变化记录',ai:'✧ AI 解读'}
+const modals={host:'主机信息',cpu:'负载与处理器',mem:'内存占用前 10 项',disk:'磁盘详情',net:'端口监听',service:'Docker 容器',events:'变化记录',ai:'PULSE · 快照解读'}
 const date=t=>t?new Date(t*1000+28800000).toISOString().slice(5,19).replace('T',' '):'—'
 function bytes(n){
   if(n==null)return '—'
@@ -62,11 +62,14 @@ function changeList(list){
   return result
 }
 
-createApp({setup(){
+createApp({components:{PulseUnit},setup(){
   const live=shallowRef(null),points=shallowRef([]),selected=shallowRef(null),frame=shallowRef(null)
   const mode=ref(''),hover=ref(''),track=ref('cpu'),range=ref('30m'),resolution=ref(1)
   const shape=ref(),dialog=ref(),modal=ref(''),answer=ref(''),aiTime=ref(''),busy=ref(false)
-  const paused=ref(matchMedia('(prefers-reduced-motion: reduce)').matches),playing=ref(false)
+  const scan=ref([])
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)')
+  const playing=ref(false),water=ref(),pilot=ref(),cue=ref({id:0})
+  const pet={hover:false,focus:false,seek:0}
   const error=ref(''),frameMsg=ref(''),loading=ref(false),now=ref(Date.now())
   const point=computed(()=>selected.value || points.value.at(-1) || {})
   const d=computed(()=>selected.value?frame.value:live.value)
@@ -87,7 +90,8 @@ createApp({setup(){
     return Math.floor(n/86400)+' 天 '+Math.floor(n/3600%24)+' 时 '+Math.floor(n/60%60)+' 分'
   })
   const interval=computed(()=>live.value?.sample_interval||60)
-  const cycling=ref(false)
+  const cycling=ref(false),period=4000
+  let auto=!reduce.matches,carouselTimer
   const nextScene=computed(()=>sequence[(sequence.indexOf(mode.value)+1)%sequence.length])
   const lead=computed(()=>{
     const s=d.value,p=point.value
@@ -182,14 +186,18 @@ createApp({setup(){
       if(ctrl===pending){loading.value=false;pending=null}
     }
   }
-  function change(k){if(k!==range.value||loading.value){cycling.value=false;stop();refresh(k)}}
+  function change(k){if(k!==range.value||loading.value){hold();refresh(k)}}
   let timer
   function stop(){clearInterval(timer);playing.value=false}
-  function goLive(){stop();selected.value=null;focus('')}
-  function choose(p){cycling.value=false;stop();selected.value=p||null}
+  function goLive(){stop();selected.value=null;pet.seek=0;focus('')}
+  function choose(p){
+    hold()
+    selected.value=p||null
+    pet.seek=performance.now()
+  }
   function step(n){choose(points.value[Math.max(0,Math.min(points.value.length-1,index.value+n))])}
   function play(){
-    cycling.value=false
+    suspend()
     if(playing.value)return stop()
     if(index.value===points.value.length-1)selected.value=points.value[0]
     playing.value=true
@@ -233,34 +241,45 @@ createApp({setup(){
     const ts=start.value+span.value*(e.clientX-box.left)/box.width
     choose(points.value.reduce((a,b)=>Math.abs(a.ts-ts)<Math.abs(b.ts-ts)?a:b))
   }
-  const pointer={x:0,y:0}
+  const pointer={x:0,y:0,width:0,height:0,inside:false}
   function tilt(e){
     if(e.pointerType==='touch')return
     const r=e.currentTarget.getBoundingClientRect()
+    pointer.inside=true
+    pointer.width=r.width;pointer.height=r.height
     pointer.x=(e.clientX-r.left)/r.width-.5
     pointer.y=(e.clientY-r.top)/r.height-.5
   }
-  function relax(){pointer.x=pointer.y=0}
-  // One cycle for manual taps and optional auto-play. Preserve history on
-  // scene changes; only “回到实时” clears the replay position.
-  let carouselTimer
+  function relax(){pointer.inside=false;pointer.x=pointer.y=0}
+  // A background tab suspends the clock but preserves the user's choice.
+  function updateClock(){
+    clearInterval(carouselTimer)
+    cycling.value=auto&&!document.hidden&&!!live.value
+    if(cycling.value)carouselTimer=setInterval(()=>focus(nextScene.value,true),period)
+  }
+  function suspend(){
+    auto=false
+    updateClock()
+  }
+  function hold(){suspend();stop()}
   function focus(key,automatic=false){
-    if(!automatic)cycling.value=false
-    mode.value=key==='mem'?'cpu':key;hover.value='';relax()
+    if(!automatic)hold()
+    mode.value=key==='mem'?'cpu':key
+    hover.value=''
+    if(!automatic)relax()
     track.value=key==='net'?'net_in':key||'cpu'
   }
-  function advance(){focus(nextScene.value)}
-  watch(cycling,on=>{
-    clearInterval(carouselTimer)
-    if(on)carouselTimer=setInterval(()=>focus(nextScene.value,true),8000)
-  })
   function toggleCycle(){
-    if(!cycling.value){stop();focus(nextScene.value,true)}
-    cycling.value=!cycling.value
+    if(!live.value)return
+    stop()
+    auto=!cycling.value
+    updateClock()
+    cue.value={id:cue.value.id+1,run:auto}
+    pet.seek=0
   }
-  function toggleMotion(){cycling.value=false;paused.value=!paused.value}
+  reduce.addEventListener('change',e=>{if(e.matches)hold()})
   watch(track,k=>{if(mode.value&&tracks[k].mode!==mode.value)mode.value=tracks[k].mode})
-  function open(key){cycling.value=false;stop();modal.value=key;dialog.value.showModal()}
+  function open(key){hold();modal.value=key;dialog.value.showModal()}
   function escape(){if(!dialog.value.open)goLive()}
   function jump(e){
     dialog.value.close()
@@ -268,6 +287,8 @@ createApp({setup(){
     if(e.mode){focus(e.mode);track.value=e.track}
   }
   async function analyze(){
+    if(!d.value||busy.value)return
+    scan.value=['cpu','mem','disk'].map(key=>({key,amount:point.value[key]}))
     aiTime.value=d.value.time;answer.value='正在解读这次采样…';busy.value=true
     open('ai')
     try{answer.value=(await api('analyze'+(selected.value?'?ts='+point.value.ts:''))).analysis}
@@ -276,14 +297,6 @@ createApp({setup(){
   }
 
   const nodeStyle=(i,count)=>pulseNode(mode.value,i,count)
-  const tipIndex=ref(0)
-  const tips=computed(()=>{
-    if(busy.value)return ['解读中…']
-    if(!d.value)return [frameMsg.value?'暂无快照':'连接中…']
-    const p=point.value
-    return ['点我解读','CPU '+value('cpu',p),'内存 '+value('mem',p),'磁盘 '+value('disk',p),'服务 '+serviceText.value]
-  })
-  const tip=computed(()=>tips.value[tipIndex.value%tips.value.length])
   onMounted(()=>{
     let poll
     async function sync(){
@@ -291,22 +304,28 @@ createApp({setup(){
       if(document.hidden)return
       now.value=Date.now()
       if(!loading.value)await refresh()
+      if(auto&&!cycling.value)updateClock()
       clearTimeout(poll)
       if(!document.hidden)poll=setTimeout(sync,error.value?10000:interval.value*1000)
     }
     sync()
-    setInterval(()=>{if(!document.hidden&&!paused.value&&!busy.value)tipIndex.value++},5200)
+    watch(()=>!!live.value,updateClock)
     document.addEventListener('visibilitychange',()=>{
+      updateClock()
       if(!document.hidden)sync()
-      else{clearTimeout(poll);stop();cycling.value=false}
+      else{clearTimeout(poll);stop()}
     })
-    orbit(shape.value,()=>({
-      mode:mode.value,hover:hover.value,pointer,pause:paused.value,point:point.value,
+    const tide=createTide(water.value)
+    const companion=createCompanion(pilot.value,pet)
+    orbit(shape.value,tide,companion,()=>({
+      mode:mode.value,hover:hover.value,pointer,cycling:cycling.value,cue:cue.value,
+      playing:playing.value,history:!!selected.value,position:pos(point.value)/100,
+      failed:failed.value,peak:peak.value?.ts===point.value.ts,point:point.value,
       cores:cores.value,services:services.value
     }))
   })
-  return {shape,mode,hover,track,windows,range,resolution,paused,playing,dialog,modal,answer,aiTime,busy,loading,error,frameMsg,
+  return {shape,mode,hover,track,windows,range,resolution,water,pilot,pet,cue,period,playing,scan,dialog,modal,answer,aiTime,busy,loading,error,frameMsg,
     names,heads,overview,tracks,live,selected,point,points,d,index,status,warning,uptime,failed,services,
-    serviceText,cores,interval,scenes,lead,nextScene,cycling,advance,toggleCycle,toggleMotion,tip,summary,rows,moreLabel,title,table,events,markers,peak,curve,mini,tick,pos,shortDate,
+    serviceText,cores,interval,scenes,lead,cycling,toggleCycle,hold,summary,rows,moreLabel,title,table,events,markers,peak,curve,mini,tick,pos,shortDate,
     date,bytes,value,focus,change,choose,step,play,goLive,refresh:()=>refresh(),drag,move,tilt,relax,escape,open,jump,analyze,nodeStyle}
 }}).mount('#app')

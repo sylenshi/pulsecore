@@ -11,7 +11,7 @@ function pulseNode(mode,i,n) {
   return {left:(50+100*x)+'%',top:(50+100*y)+'%'}
 }
 
-function orbit(canvas,read) {
+function orbit(canvas,tide,companion,read) {
   const ctx=canvas.getContext('2d'),tau=Math.PI*2
   const reduce=matchMedia('(prefers-reduced-motion: reduce)')
   const columns=canvas.clientWidth<680?144:216,rows=48,N=columns*rows
@@ -36,6 +36,7 @@ function orbit(canvas,read) {
   let mode,started=0,last=0,phase=0,flow=0,yaw=0,pitch=0,visible=true,active=''
   let w=0,h=0,ratio=0,mid=0,S=0,overviewScale=0
   let p={},cores=[],services=[],nodes=[],nodeKey='',geometry
+  let pet,beat=0,px=0,py=0,magnet=0,pullRadius=0,elapsed=0,reducedFrame=false
   let cpu=0,mem=0,rateIn=0,rateOut=0,turn=0
   let rx=0,tx=0,ioPhase=0,emphasis=0
   const clusterPhase=[]
@@ -43,7 +44,7 @@ function orbit(canvas,read) {
   const clamp=x=>Math.min(1,Math.max(0,x))
   const ease=t=>t*t*t*(10+t*(6*t-15))
   const axis=t=>Math.log10(1+(t||0))
-  new IntersectionObserver(([e])=>visible=e.isIntersecting).observe(canvas)
+  new IntersectionObserver(([e])=>visible=e.isIntersecting).observe(canvas.closest('#app'))
 
   // Source is frozen only during a morph. Destination geometry keeps breathing.
   function dot(i,x,y,size,grey,heat,opacity=1) {
@@ -60,6 +61,29 @@ function orbit(canvas,read) {
       grey=mix(source[j+3],grey,t)
       heat=mix(source[j+4],heat,t)
       opacity=mix(source[j+5],opacity,t)
+    }
+    // Keep the instrument geometry calibrated. Only the living form and
+    // the free outer particles bend toward a hand or the pointer.
+    if(beat){
+      const b=beat*(mode?.18:1)
+      x+=(x-mid)*b;y+=(y-h/2)*b
+    }
+    if(magnet>.01&&(!mode||i%6===1)){
+      const dx=px-x,dy=py-y,d2=dx*dx+dy*dy
+      if(d2<pullRadius*pullRadius){
+        const a=magnet*(1-d2/(pullRadius*pullRadius))**2
+        x+=(dx*.5-dy*.36)*a;y+=(dy*.5+dx*.36)*a
+        heat+=a*.78;size*=1+a*.68
+      }
+    }
+    if(pet.pull>.02&&i%3===0){
+      const dx=pet.x-x,dy=pet.y-y,r=0.29*S
+      const t=1-(dx*dx+dy*dy)/(r*r)
+      if(t>0){
+        const a=pet.pull*t
+        x+=a*(dx+dy*.39);y+=a*(dy-dx*.39)
+        heat+=a;size+=a*.84
+      }
     }
     current[j]=x;current[j+1]=y;current[j+2]=size
     current[j+3]=grey;current[j+4]=heat;current[j+5]=opacity
@@ -165,13 +189,16 @@ function orbit(canvas,read) {
       mode=m.mode
       geometry=nextGeometry
     }
-    const dt=now-last,still=m.pause
+    const dt=now-last,still=reduce.matches
     turn=reduce.matches?1:clamp((now-started)/730)
     const settled=turn===1&&(reduce.matches||last>=started+730)
     const unchanged=p===m.point&&cores===m.cores&&services===m.services
-    if(!changed&&!resized&&settled&&unchanged&&(still||dt<24))return
+    if(!changed&&!resized&&settled&&unchanged&&
+      (still&&reducedFrame||!still&&dt<20))return
+    reducedFrame=still
     last=now
-    const step=still?0:Math.min(dt,64)/1000
+    const delta=Math.min(dt,64)/1000
+    const step=still?0:delta*(m.cycling?1:.215)
     const follow=still?1:1-Math.exp(-Math.min(dt,120)/110)
     p=m.point;cores=m.cores;services=m.services;active=m.hover
     cpu=mix(cpu,p.cpu||0,follow);mem=mix(mem,p.mem||0,follow)
@@ -191,6 +218,13 @@ function orbit(canvas,read) {
     mid=w*.5
     S=Math.min(h,mode&&!mobile?w*.49:w)
     overviewScale=mobile ? .312 : Math.min(.358,.205*w/S)
+    elapsed+=delta
+    px=mid+m.pointer.x*m.pointer.width;py=h*.5+m.pointer.y*m.pointer.height
+    magnet=mix(magnet,!still&&m.pointer.inside?1:0,follow)
+    pullRadius=S*.295
+    pet=companion(m,still?0:delta,w,h,S,tide,still,now)
+    beat=tide.evolve(delta,m,still,pet.tap)
+    tide.paint(delta)
     heads.fill(-1)
     if(!mode)torus()
     else if(mode==='cpu'||mode==='service')clusters()
@@ -202,6 +236,29 @@ function orbit(canvas,read) {
       ctx.beginPath()
       for(const n of nodes)ctx.lineTo(mid+n.x*S,h*.5+n.y*S)
       ctx.closePath();ctx.stroke()
+    }
+    if(pet.target){
+      const tx=mid+pet.target.x*S,ty=h/2+pet.target.y*S
+      const a=Math.atan2(ty-pet.y,tx-pet.x)
+      ctx.globalAlpha=.76;ctx.strokeStyle='#ef551b'
+      ctx.setLineDash([2,4]);ctx.lineDashOffset=still?0:-elapsed*25
+      ctx.beginPath();ctx.moveTo(pet.x,pet.y)
+      ctx.lineTo(tx-S*.122*Math.cos(a),ty-S*.122*Math.sin(a))
+      ctx.stroke()
+      ctx.setLineDash([]);ctx.lineDashOffset=0
+    }
+    if(pet.pull>.03&&!still){
+      // Tapered stream of loose sparks orbits the palm and falls back.
+      ctx.fillStyle='#f95e19'
+      for(let i=0;i<58;i++){
+        const u=(elapsed*1.4+i*.618)%1,a=i*7.1+elapsed*5
+        const radius=5+u*S*.056
+        ctx.globalAlpha=pet.pull*(1-u)
+        ctx.beginPath()
+        ctx.arc(pet.x+pet.side*u*S*.122+Math.cos(a)*radius,
+          pet.y+Math.sin(a)*radius,1+i%4*.36,0,tau)
+        ctx.fill()
+      }
     }
     for(let key=0;key<heads.length;key++){
       if(heads[key]===-1)continue
