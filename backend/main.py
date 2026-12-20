@@ -1,4 +1,4 @@
-"""Server monitor backend v2 - read-only metrics + 48h history.
+"""PulseCore backend v2 - read-only metrics + 48h history.
 
 Security model (strictly read-only):
 - GET-only API, no write endpoints, no command execution surface
@@ -32,14 +32,14 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "data", "monitor.db")
+DB_PATH = os.path.join(BASE_DIR, "data", "pulsecore.db")
 
 INTERVAL = 60               # seconds between samples
 RETENTION = 48 * 3600       # keep 48h of raw samples
 # Replay duration and time bucket in seconds. Keep original timestamps for /frame.
 WINDOWS = {"30m": (1800, 60), "2h": (7200, 120), "6h": (21600, 300)}
 
-SYSTEMD_SERVICES = ["agenticapi", "octop", "nginx", "monitor-api"]
+SYSTEMD_SERVICES = ["agenticapi", "octop", "nginx", "pulsecore"]
 DOCKER_TIMEOUT = 6
 CST = timezone(timedelta(hours=8))
 
@@ -357,7 +357,7 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="Server Monitor", docs_url=None, redoc_url=None,
+app = FastAPI(title="PulseCore", docs_url=None, redoc_url=None,
               openapi_url=None, lifespan=lifespan)
 # Multi-hour history is highly repetitive. Avoid compressing small polls.
 app.add_middleware(GZipMiddleware, minimum_size=4096, compresslevel=3)
@@ -457,7 +457,7 @@ def history(window: str = Query("30m"), after: float = 0, include_live: bool = F
 
 # GET /analyze turns the in-memory snapshot into a one-shot Chinese status
 # analysis via an OpenAI-compatible relay. The upstream key lives only in
-# backend/.env (MONITOR_AI_KEY) and never reaches the frontend; this API
+# backend/.env (PULSECORE_AI_KEY) and never reaches the frontend; this API
 # stays GET-only and writes nothing locally.
 
 AI_TIMEOUT = 40            # seconds allowed for the upstream LLM call
@@ -489,7 +489,7 @@ def _load_dotenv(path):
 _load_dotenv(os.path.join(BASE_DIR, ".env"))
 AI_API_BASE = os.environ.get("AI_API_BASE", "https://platform.shienhao.cn/v1")
 AI_MODEL = os.environ.get("AI_MODEL", "step-5")
-AI_API_KEY = os.environ.get("MONITOR_AI_KEY", "")
+AI_API_KEY = os.environ.get("PULSECORE_AI_KEY", "")
 
 AI_SYSTEM_PROMPT = """你是一名运维助手，负责解读一台个人服务器的实时监控快照，用中文给出简明分析，输出使用 Markdown。
 
@@ -498,7 +498,7 @@ AI_SYSTEM_PROMPT = """你是一名运维助手，负责解读一台个人服务�
 - agenticapi：AgenticAPI 中转站后端（FastAPI，仅本机 2027 端口，经 nginx 对外）
 - mysql 容器：业务库 agenticapi（binlog 已关，每日 3:00 全量备份）
 - octop：自托管 AI 助手（仅本机 8088）
-- monitor-api：本监控后端（仅本机 2028）
+- pulsecore：PulseCore 监控后端（仅本机 2028）
 
 输出格式（严格遵守，不要输出格式以外的内容）：
 1. 第一行以【正常】【需关注】【异常】三者之一开头，后面紧跟一句总体结论。
@@ -651,7 +651,7 @@ def _call_llm(payload_text):
 @app.get("/analyze")
 def analyze(request: Request, ts: float = None):
     if not AI_API_KEY:
-        return JSONResponse(status_code=503, content={"error": "AI 未配置，缺少 MONITOR_AI_KEY"})
+        return JSONResponse(status_code=503, content={"error": "AI 未配置，缺少 PULSECORE_AI_KEY"})
     ip = request.headers.get("X-Real-IP") or (request.client.host if request.client else "?")
     ok, retry_after = _rate_ok(ip)
     if not ok:
