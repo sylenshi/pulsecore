@@ -269,6 +269,13 @@ nav button{position:relative;white-space:nowrap;background:var(--paper)}
 .unit .signal{animation:pulseLight 1.4s ease infinite}
 @keyframes pulseLight{50%{fill:#ffd397;stroke:#ed581b}}
 .pilot.reading{pointer-events:none}
+.pilot.sprinting::after,.pilot.sprinting::before{
+  position:absolute;content:'';width:4px;height:3px;bottom:6%;left:68%;background:#f77639;
+  pointer-events:none;animation:footstep .44s ease-out both infinite}
+.pilot.sprinting::after{animation-delay:.22s;background:#565d51}
+@keyframes footstep{
+  from{translate:0 0;opacity:.8}45%{translate:13px -5px}to{translate:26px 0;opacity:0;scale:.4}
+}
 .pilot.landed.reading::before{content:'';position:absolute;inset:auto 23% 0;height:4px;
   background:#ff7239;border-radius:100%;box-shadow:0 0 9px #ff6f28}
 .pilot[data-pose=alert] .signal{animation-duration:.38s}
@@ -310,7 +317,7 @@ nav button{position:relative;white-space:nowrap;background:var(--paper)}
   .shelf{order:2}
   footer{order:3}
   .pilot{width:clamp(48px,13.6cqw,68px)}
-  .stage{padding-top:54px;margin-bottom:6px}
+  .stage{padding-top:54px;margin-bottom:12px}
   .pilot .caption{padding:4px 6px;font-size:10px}
   .pilot[data-pose=patrol]:not(:hover,:focus-visible) .caption{top:-18%;left:96%;right:auto}
   .pilot.west[data-pose=patrol]:not(:hover,:focus-visible) .caption{left:auto;right:96%}

@@ -106,11 +106,13 @@ function createCompanion(button,pet){
       action='inspect'
       dx=cx+side*(small?Math.min(S*.437,w*.5-edge):reach)
       dy=cy+(m.mode==='service'?-.2*S:small||m.mode?0:Math.sin(t*1.75)*S*.094)
-    }else if(!small&&cycle>=5.55&&cycle<=10.6){
+    }else if(cycle>=5.55&&cycle<=10.6){
       action='run'
-      const u=clamp((cycle-6.4)/3,0,1)
-      dx=cx+dock*Math.cos(Math.PI*u)
-      dy=['service','net'].includes(m.mode)?0:h-size*.45
+      // On a phone the unobstructed track is between the top readings.
+      const u=clamp((cycle-(small?6.9:6.4))/(small?1.95:3),0,1)
+      const track=small?Math.min(w*.16,104):dock
+      dx=cx+track*Math.cos(Math.PI*u)
+      dy=small?-5:['service','net'].includes(m.mode)?0:h-size*.45
     }else{
       dx=cx+(small?side*Math.min(w*.058,dock):dock*side)
       dy=upper
@@ -152,14 +154,14 @@ function createCompanion(button,pet){
     wave=mix(wave,locked?1:0,follow)
     const stretch=inspect&&Math.hypot(x-dx,y-dy)<size*.55
     hand=mix(hand,stretch?.86+.14*Math.cos(5*t):0,follow)
-    const gait=ground?Math.sin(walk)*38*speed:0
+    const gait=ground?Math.sin(walk)*38*Math.min(1,Math.abs(vx)/135):0
     const lean=clamp(vx*.044,-17,17)
     const bob=ground?-Math.abs(gait)*.13:ride?Math.sin(walk)*1.5-(event?13:6)*Math.sin(Math.PI*bounce):0
     button.style.transform='translate3d('+(ox+x-size/2).toFixed(2)+'px,'+(oy+y-size*.54+bob).toFixed(2)+'px,0) scale('+scale+')'
     if(button.dataset.pose!==action)button.dataset.pose=action
     button.classList.toggle('thrust',!ground&&!ride&&action!=='rest'&&!reduced)
     button.classList.toggle('landed',ground||ride)
-    button.classList.toggle('still',reduced)
+    button.classList.toggle('sprinting',ground&&Math.abs(vx)>27)
     button.classList.toggle('reading',onRail||y>h+5)
     button.classList.toggle('noticing',!!event)
     button.classList.toggle('west',x>cx)
