@@ -1,21 +1,36 @@
-# PulseCore
+<p align="center">
+  <img src="frontend/apple-touch-icon.png" width="128" alt="PulseCore">
+</p>
 
-[English](README.md)
+<h1 align="center">PulseCore</h1>
 
-PulseCore（脉核）是一个轻量的 Linux 服务器监控看板：实时呈现 CPU、内存、磁盘、网络与 I/O，systemd 服务和 Docker 容器的状态，可回放的历史曲线，以及一位能解释这些数字的 AI 助手。
+<p align="center"><strong>脉核 · 感知机器的每一次心跳</strong></p>
 
-界面为中文。
+<p align="center">
+  <a href="https://github.com/sylenshi/pulsecore/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/version-1.0.0-2f7a4d" alt="version 1.0.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f7a4d" alt="license MIT"></a>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white" alt="Vue 3">
+</p>
 
-![PulseCore 看板](docs/screenshot.jpg)
+<p align="center"><strong>v1.0.0</strong> · 发布于 2026-12-20</p>
+
+<p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
+
+服务器是活的：它有脉搏，脉搏诉说着它的状态。**PulseCore**（脉核）把一台 Linux 机器的生命体征变成一条活着的心跳。页面本身就是一张心电图，曲线随真实负载跳动；浏览器标签页上的图标跟着机器的健康状况起伏；过去几小时的每一次心跳都可以回放；还有一位叫 **Pico** 的小伙伴，读懂任意一份快照，用人话告诉你现在是否安好。一切只读、自包含，轻到可以住在它所守护的那台小服务器上。
 
 ## 功能
 
-- **实时脉搏** – 由真实指标驱动的粒子“脉搏”场景：逐核 CPU、负载、内存、Swap、磁盘用量与 I/O、网络速率、TCP 连接数；浏览器标签页图标反映当前健康状况。
-- **主机详情** – 内存占用最高的进程、监听端口及其进程、Docker 容器的 CPU 与内存、systemd 服务。
-- **历史回放** – 30 分钟、2 小时、6 小时三条时间线，分桶降采样并保留峰值和服务/容器状态变化，可拖回任意一次采样。
-- **AI 快照解读** – “Pico”把一份快照写成简短的 Markdown 报告，并给出 正常 / 需关注 / 异常 的结论；支持任意 OpenAI 兼容接口，可选。
-- **前端自包含** – 纯 HTML/JS，内置 Vue、TDesign、ECharts，无需构建、不依赖 CDN，可部署在任意子路径。
-- **只读设计** – 接口只有 GET，没有写入端点和命令执行面，不采集进程命令行。
+- **一条活着的脉搏，而不是满屏图表** — 首页是一整条由真实指标驱动的粒子心跳：逐核 CPU（`/metrics`）、负载、内存、Swap、磁盘用量与 I/O、网络速率、TCP 连接数。点住画面，可把场景切换到 CPU + 内存、磁盘、网络或服务。
+- **浏览器标签页里的心跳** — 网站图标就是心电图标记本身，它的波峰随当前健康状况跳动，看一眼开着的标签页就知道机器是平静还是吃力。
+- **引擎盖下的一切，一点即达** — 内存占用最高的进程、监听端口及其进程、Docker 容器的 CPU 与内存，以及你关心的 systemd 服务。
+- **记住每一次心跳** — 30 分钟、2 小时、6 小时三条时间线（`/history`）保留分桶曲线、峰值和服务/容器状态变化；可拖回任意一次保存的采样（`/frame`）。
+- **Pico，快照解读者** — 无论当前时刻还是过去任一帧，这位伙伴都能把它写成简短的 Markdown 报告，并给出 正常 / 需关注 / 异常 的结论（`/analyze`）；支持任意 OpenAI 兼容接口，可选。
+- **前端自包含** — 纯 HTML/JS，内置 Vue、TDesign、ECharts，无需构建、不依赖 CDN，可部署在任意子路径。
+- **只读设计** — 接口只有 GET，没有写入端点和命令执行面，不采集进程命令行。
+
+![PulseCore 看板](docs/screenshot.jpg)
 
 ## 环境要求
 

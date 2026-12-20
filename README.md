@@ -1,33 +1,38 @@
-# PulseCore
+<p align="center">
+  <img src="frontend/apple-touch-icon.png" width="128" alt="PulseCore">
+</p>
 
-[中文说明](README.zh-CN.md)
+<h1 align="center">PulseCore</h1>
 
-PulseCore (脉核) is a lightweight dashboard that watches a Linux server's
-heartbeat: live CPU, memory, disk, network and I/O, the state of systemd
-services and Docker containers, a replayable history, and an AI companion
-that explains what the numbers mean.
+<p align="center"><strong>Feel every heartbeat of your server.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/sylenshi/pulsecore/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/version-1.0.0-2f7a4d" alt="version 1.0.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f7a4d" alt="license MIT"></a>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/Vue-3-42b883?logo=vuedotjs&logoColor=white" alt="Vue 3">
+</p>
+
+<p align="center"><strong>v1.0.0</strong> · Released on 2026-12-20</p>
+
+<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
+
+A server is alive: it has a pulse, and that pulse tells you how it is doing. **PulseCore** (脉核, "pulse core") turns a Linux machine's vitals into a single living heartbeat. The page itself is an electrocardiogram whose line beats with real load, the browser tab's icon pulses with the machine's health, every beat of the last hours can be replayed, and a small companion named **Pico** reads any snapshot and tells you in plain words whether things are fine. Everything is read-only, self-contained and light enough to sit on the small server it watches.
 
 The UI is in Chinese.
 
-![PulseCore dashboard](docs/screenshot.jpg)
-
 ## Features
 
-- **Live pulse** – a particle "pulse" scene driven by real metrics, with
-  per-core CPU, load, memory, swap, disk usage and I/O, network rates and TCP
-  connection counts. A tab icon reflects the current health.
-- **Host details** – top processes by memory, listening ports with their
-  owning process, Docker containers with CPU and memory, systemd units.
-- **Replay** – 30-minute, 2-hour and 6-hour timelines with bucketed series,
-  preserved peaks and service/container state changes; scrub back to any
-  stored frame.
-- **AI snapshot analysis** – "Pico" turns a snapshot into a short Markdown
-  report with a 正常 / 需关注 / 异常 verdict, through any OpenAI-compatible
-  endpoint. Optional.
-- **Self-contained frontend** – plain HTML/JS with Vue, TDesign and ECharts
-  bundled; no build step, no CDN, works under any sub-path.
-- **Read-only by design** – GET-only API, no write endpoints, no command
-  execution surface, process command lines are never collected.
+- **A living pulse, not a wall of charts** — the home screen is one particle heartbeat driven by real metrics: per-core CPU (`/metrics`), load, memory, swap, disk usage and I/O, network rates and TCP connection counts. The scenes cycle on their own; click the pulse to pause the cycle, or pick CPU + memory, disk, network or services directly.
+- **A heartbeat in the browser tab** — the favicon is the ECG mark itself, and its peaks animate with current health, so an open tab tells you at a glance whether the machine is calm or struggling.
+- **What's under the hood, one click away** — top processes by memory, listening ports with their owning process, Docker containers with CPU and memory, and the systemd units you care about.
+- **Memory of every beat** — 30-minute, 2-hour and 6-hour timelines (`/history`) keep bucketed series, preserved peaks and service/container state changes; scrub back to any stored frame (`/frame`).
+- **Pico, the snapshot reader** — ask about the current moment or any past frame and the companion turns it into a short Markdown report with a 正常 / 需关注 / 异常 verdict (`/analyze`), through any OpenAI-compatible endpoint. Optional.
+- **Self-contained frontend** — plain HTML/JS with Vue, TDesign and ECharts bundled; no build step, no CDN, works under any sub-path.
+- **Read-only by design** — GET-only API, no write endpoints, no command execution surface, process command lines are never collected.
+
+![PulseCore dashboard](docs/screenshot.jpg)
 
 ## Requirements
 
