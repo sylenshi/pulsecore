@@ -1,7 +1,13 @@
 .env
 .env.*
+!.env.example
 venv/
+.venv/
 __pycache__/
 backend/data/
+backend/ai-context.txt
+node_modules/
 *.pyc
 *.db*
+*.log
+.DS_Store

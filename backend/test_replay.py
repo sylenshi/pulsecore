@@ -1,6 +1,10 @@
 """Run from the project root with python -m unittest backend.test_replay."""
+import os
+import tempfile
 import unittest
+import unittest.mock
 
+from backend import main
 from backend.main import WINDOWS, _replay_points, _split_analysis
 
 
@@ -51,3 +55,21 @@ class AnalysisTests(unittest.TestCase):
         for text in ("总体正常。\n\n## 概览\n一切平稳。", "Fixture response", "", None):
             with self.subTest(text=text):
                 self.assertEqual(_split_analysis(text), (text or "", "watch"))
+
+
+class ConfigTests(unittest.TestCase):
+    def test_services_split_and_trimmed(self):
+        with unittest.mock.patch.dict(os.environ, {"PULSECORE_SERVICES": " nginx, docker ,, "}):
+            self.assertEqual(main._env_list("PULSECORE_SERVICES"), ["nginx", "docker"])
+        with unittest.mock.patch.dict(os.environ, {"PULSECORE_SERVICES": ""}):
+            self.assertEqual(main._env_list("PULSECORE_SERVICES"), [])
+
+    def test_ai_context_file_or_placeholder(self):
+        with unittest.mock.patch.object(main, "AI_CONTEXT_FILE", "/nonexistent/pulsecore-context"):
+            self.assertIn("未提供", main._ai_context())
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "context.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("nginx 与 docker\n")
+            with unittest.mock.patch.object(main, "AI_CONTEXT_FILE", path):
+                self.assertEqual(main._ai_context(), "nginx 与 docker")

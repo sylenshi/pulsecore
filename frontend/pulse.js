@@ -14,7 +14,10 @@ const tracks={
 const windows={'30m':'30 分钟','2h':'2 小时','6h':'6 小时'}
 const overview=['cpu','mem','disk','net']
 const modals={host:'主机信息',cpu:'负载与处理器',mem:'内存占用前 10 项',disk:'磁盘详情',net:'端口监听',service:'Docker 容器',events:'变化记录',ai:'Pico · 快照解读'}
-const date=t=>t?new Date(t*1000+28800000).toISOString().slice(5,19).replace('T',' '):'—'
+const p=n=>String(n).padStart(2,'0')
+// Times follow the viewer's clock, like the UTC+8 label next to them.
+const date=t=>{if(!t)return '—';const d=new Date(t*1000),p=n=>String(n).padStart(2,'0');return p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())}
+const zone=(()=>{const o=-new Date().getTimezoneOffset(),h=Math.trunc(o/60),m=Math.abs(o%60);return 'UTC'+(o<0?'-':'+')+h+(m?':'+p(m):'')})()
 function bytes(n){
   if(n==null)return '—'
   const k=Math.min(4,Math.floor(Math.log(Math.max(n,1))/Math.log(1024)))
@@ -389,7 +392,7 @@ createApp({components:{PulseUnit,AiReport},setup(){
       cores:cores.value,services:services.value
     }))
   })
-  return {shape,mode,hover,track,windows,range,resolution,water,pilot,pet,cue,period,playing,scan,dialog,modal,answer,aiTime,busy,level,loading,error,frameMsg,
+  return {shape,mode,hover,track,windows,range,resolution,water,pilot,pet,cue,period,playing,scan,dialog,modal,answer,aiTime,busy,level,loading,error,frameMsg,zone,
     names,heads,overview,tracks,live,selected,point,points,d,index,status,warning,uptime,failed,services,
     serviceText,cores,interval,scenes,lead,cycling,toggleCycle,hold,summary,rows,moreLabel,title,table,events,markers,peak,curve,mini,tick,pos,shortDate,
     date,bytes,value,focus,change,choose,step,play,goLive,refresh:()=>refresh(),drag,move,tilt,relax,escape,open,jump,analyze,nodeStyle}

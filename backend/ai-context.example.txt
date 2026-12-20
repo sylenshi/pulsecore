@@ -1,0 +1,11 @@
+# Server background for the AI snapshot analysis. Copy this file somewhere
+# outside the repository (or keep it as backend/ai-context.txt, which is
+# git-ignored), point PULSECORE_AI_CONTEXT_FILE at it and describe your own
+# machine. The file is handed to the model verbatim, so remove these comments.
+
+一台云服务器（2 核 CPU / 4GB 内存 / 80GB 磁盘），Ubuntu 24.04，承载个人站点与应用：
+- nginx：Web 入口
+- myapp：自托管应用（仅本机 8080 端口，经 nginx 对外）
+- pulsecore：PulseCore 监控后端（仅本机 2028）
+
+常态说明：磁盘长期约 50%、Swap 少量使用属于这台机器的常态，不要当作告警。

@@ -8,6 +8,10 @@ Security model (strictly read-only):
 - GET /analyze additionally makes one outbound LLM call (key from
   backend/.env, rate-limited); still no local write surface
 
+Everything deployment-specific (systemd units to watch, AI endpoint,
+server background for the AI) is read from environment variables or
+backend/.env; see backend/.env.example.
+
 A background collector thread samples every 60s, caches the snapshot in
 memory (so /metrics responds in milliseconds) and persists numeric series
 into SQLite for 48 hours. Replay serves up to 6 hours.
@@ -24,7 +28,7 @@ import traceback
 import urllib.error
 import urllib.request
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 import psutil
 from fastapi import FastAPI, Query, Request
@@ -39,9 +43,28 @@ RETENTION = 48 * 3600       # keep 48h of raw samples
 # Replay duration and time bucket in seconds. Keep original timestamps for /frame.
 WINDOWS = {"30m": (1800, 60), "2h": (7200, 120), "6h": (21600, 300)}
 
-SYSTEMD_SERVICES = ["agenticapi", "octop", "nginx", "pulsecore"]
+def _load_dotenv(path):
+    """Minimal KEY=VALUE loader; real environment variables take precedence."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                os.environ.setdefault(key.strip(), val.strip())
+    except OSError:
+        pass
+
+_load_dotenv(os.path.join(BASE_DIR, ".env"))
+
+def _env_list(name):
+    return [item.strip() for item in os.environ.get(name, "").split(",") if item.strip()]
+
+
+# systemd units shown in the service panel, e.g. PULSECORE_SERVICES=nginx,docker
+SYSTEMD_SERVICES = _env_list("PULSECORE_SERVICES")
 DOCKER_TIMEOUT = 6
-CST = timezone(timedelta(hours=8))
 
 _cache: dict = {}
 _lock = threading.Lock()
@@ -281,7 +304,7 @@ def _sample_once(conn, prev):
         "ts": now,
         "sample_interval": INTERVAL,
         "retention_hours": RETENTION // 3600,
-        "time": datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S"),
+        "time": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S"),
         "uptime_seconds": int(now - psutil.boot_time()),
         "sysinfo": SYSINFO,
         "cpu": {
@@ -461,7 +484,6 @@ def history(window: str = Query("30m"), after: float = 0, include_live: bool = F
 # stays GET-only and writes nothing locally.
 
 AI_TIMEOUT = 40            # seconds allowed for the upstream LLM call
-AI_REASONING_EFFORT = "medium"
 
 RATE_PER_IP_HOUR = 20      # max requests per IP in a rolling hour
 RATE_MIN_INTERVAL = 5      # min seconds between requests from the same IP
@@ -472,44 +494,43 @@ _rl_hits: dict = {}                    # ip -> [request timestamps, rolling hour
 _rl_day = {"day": -1, "count": 0}      # global daily counter
 
 
-def _load_dotenv(path):
-    """Minimal KEY=VALUE loader; real environment variables take precedence."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, val = line.split("=", 1)
-                os.environ.setdefault(key.strip(), val.strip())
-    except OSError:
-        pass
-
-
-_load_dotenv(os.path.join(BASE_DIR, ".env"))
-AI_API_BASE = os.environ.get("AI_API_BASE", "https://platform.shienhao.cn/v1")
-AI_MODEL = os.environ.get("AI_MODEL", "step-5")
+# Optional: without all three the AI panel reports that AI is not configured.
+AI_API_BASE = os.environ.get("AI_API_BASE", "").rstrip("/")
+AI_MODEL = os.environ.get("AI_MODEL", "")
 AI_API_KEY = os.environ.get("PULSECORE_AI_KEY", "")
+AI_REASONING_EFFORT = os.environ.get("AI_REASONING_EFFORT", "medium")
+# Optional text file describing this machine's services and what is normal
+# for it; its content is given to the model as server background.
+AI_CONTEXT_FILE = os.environ.get("PULSECORE_AI_CONTEXT_FILE", "")
 
-AI_SYSTEM_PROMPT = """你是一名运维助手，负责解读一台个人服务器的实时监控快照，用中文给出简明分析，输出使用 Markdown。
-
-服务器背景：腾讯云服务器（4 核 CPU / 3.6GB 内存 / 40GB 磁盘），Ubuntu 24.04，承载个人站点与应用：
-- nginx：Web 入口（个人主页、监控页，platform 子域反代）
-- agenticapi：AgenticAPI 中转站后端（FastAPI，仅本机 2027 端口，经 nginx 对外）
-- mysql 容器：业务库 agenticapi（binlog 已关，每日 3:00 全量备份）
-- octop：自托管 AI 助手（仅本机 8088）
-- pulsecore：PulseCore 监控后端（仅本机 2028）
-
-输出格式（严格遵守，不要输出格式以外的内容）：
+AI_FORMAT_RULES = """输出格式（严格遵守，不要输出格式以外的内容）：
 1. 第一行以【正常】【需关注】【异常】三者之一开头，后面紧跟一句总体结论。
 2. 然后依次输出三个二级标题章节，顺序固定。标题行只写标题本身，不要在标题后加冒号或说明文字：
    - ## 概览：CPU、内存、磁盘、网络和服务的整体情况，一到两句话。
    - ## 需要关注：偏离常态或值得留意的点，用无序列表，每条一句话，关键数字加粗；没有就只写“暂无异常，各项指标处于常态。”
    - ## 建议：可执行的下一步，用无序列表；没有就只写“无需处理，保持观察。”
 3. 等级判定：【正常】各项指标处于常态且服务全部运行；【需关注】有偏离常态的迹象但尚未影响服务；【异常】服务停止或失败、资源接近耗尽、出现错误。一切正常就给【正常】，不要为了显得有用而抬高等级或编造问题。
-4. 判定依据：磁盘约 60%、Swap 少量使用属于这台机器的常态，不要当作告警；指标要与 24 小时均值对比，明显偏高才值得指出。
+4. 判定依据：指标要与 24 小时均值对比，明显偏高才值得指出；服务器背景里说明属于常态的情况不要当作告警。
 5. 只使用二级标题、无序列表和加粗三种 Markdown 语法，不要使用表格、代码块、链接或 HTML。
 6. 篇幅：第一行结论不超过 40 字；概览不超过两句；需要关注不超过 3 条，建议不超过 2 条，每条不超过 30 字。"""
+
+
+def _ai_context():
+    """Server background from AI_CONTEXT_FILE, or a one-line placeholder."""
+    try:
+        with open(AI_CONTEXT_FILE, encoding="utf-8") as f:
+            text = f.read().strip()
+        if text:
+            return text
+    except OSError:
+        pass
+    return "个人服务器，运行 Nginx 与若干自托管服务；未提供更详细的背景。"
+
+
+AI_SYSTEM_PROMPT = (
+    "你是一名运维助手，负责解读一台服务器的实时监控快照，用中文给出简明分析，输出使用 Markdown。\n\n"
+    "服务器背景：\n" + _ai_context() + "\n\n" + AI_FORMAT_RULES
+)
 
 # Leading level tag of an answer; brackets, bold markers and colons are tolerated.
 _AI_LEVEL = re.compile(r"^[\s*#]*[【\[]\s*(正常|需关注|异常)\s*[】\]][\s*]*[：:]?[\s*]*")
@@ -650,8 +671,8 @@ def _call_llm(payload_text):
 
 @app.get("/analyze")
 def analyze(request: Request, ts: float = None):
-    if not AI_API_KEY:
-        return JSONResponse(status_code=503, content={"error": "AI 未配置，缺少 PULSECORE_AI_KEY"})
+    if not (AI_API_KEY and AI_API_BASE and AI_MODEL):
+        return JSONResponse(status_code=503, content={"error": "AI 未配置，请检查 .env 里的 AI 设置"})
     ip = request.headers.get("X-Real-IP") or (request.client.host if request.client else "?")
     ok, retry_after = _rate_ok(ip)
     if not ok:
